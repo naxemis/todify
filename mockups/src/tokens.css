@@ -15,6 +15,9 @@
  *   constants: --color-row-selected -> field row_selected. For now the
  *   palette has a single constant, DARK; the next theme adds a second
  *   constant without renaming anything.
+ * - Exception, gallery chrome: the --gallery-* tokens describe only the
+ *   preview tool (scene gallery and token pages). They have no Rust
+ *   counterpart and must not be mapped.
  *
  * Allowed formats (the only ones Iced can reproduce faithfully)
  * - Lengths: px only.
@@ -72,6 +75,18 @@
   --toast-close-gap: 8px; /* between the title and the "×" button */
   --frame-width: 640px; /* must match window_size in gui/src/main.rs */
   --frame-height: 480px;
+
+  /* Gallery chrome (not mapped to Rust): layout of the preview tool only */
+  --gallery-page-padding: 16px; /* content inset from the edge of the gallery page */
+  --gallery-sidebar-width: 200px; /* left column: theme picker, "Tokens" and the scene list */
+  --gallery-column-gap: 16px; /* between the left column and the frame or preview */
+  --gallery-group-gap: 16px; /* between the groups of the left column: theme picker, "Tokens", scenes */
+  --gallery-item-gap: 4px; /* between scene list items */
+  --gallery-item-padding-x: 12px; /* scene list item */
+  --gallery-item-height: 32px; /* content is centered vertically, so no vertical padding */
+  --gallery-item-radius: 4px; /* scene list item */
+  --gallery-section-gap: 24px; /* between the sections of the token preview page */
+  --gallery-section-header-gap: 8px; /* between a token section header and its content */
 
   /* Corner radius (theme-independent) */
   --button-radius: 6px;
