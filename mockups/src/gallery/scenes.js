@@ -3,7 +3,9 @@
  * state, optionally with an overlay (a dialog or a toast) on top of it. This
  * file holds the `Scene` and `SceneOverlay` typedefs, the helper that builds
  * the event handlers, one small builder per screen, and the `scenes` array in
- * display order. The scenes so far are plain screens without overlays.
+ * display order, including the scenes with a dialog or a toast on top. The
+ * texts of the overlays live here, because the overlay components only render
+ * what they receive.
  *
  * It holds data only: no templates, no styles, no state. The frame component
  * that renders a scene, the scene list, and the URL hash handling are not here.
@@ -16,6 +18,9 @@ import Welcome from '../screens/Welcome.vue';
 import Home from '../screens/Home.vue';
 import List from '../screens/List.vue';
 import Settings from '../screens/Settings.vue';
+import ConfirmDialog from '../overlays/ConfirmDialog.vue';
+import ErrorDialog from '../overlays/ErrorDialog.vue';
+import Toast from '../overlays/Toast.vue';
 import {
   typicalLists,
   noLists,
@@ -69,20 +74,129 @@ const LONG_DATA_PATH = `${DATA_DIR}${'NoSpacesAnywhere'.repeat(5)}/lists.json`;
 const APP_VERSION = '0.1.0';
 
 /**
+ * Builds a ConfirmDialog overlay.
+ *
+ * @param {Object} props - props of ConfirmDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function confirmOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: ConfirmDialog,
+    props,
+    events: logEvents(['choose']),
+  });
+}
+
+/**
+ * Builds an ErrorDialog overlay.
+ *
+ * @param {Object} props - props of ErrorDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function errorOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: ErrorDialog,
+    props,
+    events: logEvents(['choose']),
+  });
+}
+
+/**
+ * Builds a Toast overlay.
+ *
+ * @param {Object} props - props of Toast
+ * @returns {Readonly<SceneOverlay>}
+ */
+function toastOverlay(props) {
+  return Object.freeze({
+    kind: 'toast',
+    component: Toast,
+    props,
+    events: logEvents(['dismiss']),
+  });
+}
+
+// Texts of the overlays used by the scenes below.
+function deleteMessage(name) {
+  return `“${name}” and all its cards will be deleted. This cannot be undone.`;
+}
+
+function deleteConfirm(name) {
+  return confirmOverlay({
+    title: 'Delete list?',
+    message: deleteMessage(name),
+    confirmLabel: 'Delete',
+    danger: true,
+  });
+}
+
+const loadError = errorOverlay({
+  title: 'Could not load lists',
+  message:
+    'The lists file is damaged or cannot be read. Retry, open the lists read-only, or work anyway and overwrite the file on the next save.',
+  detail: `${DATA_PATH}: expected value at line 1 column 1`,
+  buttons: [
+    { id: 'read_only', label: 'Read-only', variant: 'secondary' },
+    { id: 'retry', label: 'Retry', variant: 'primary' },
+    { id: 'work_anyway', label: 'Work anyway', variant: 'danger' },
+  ],
+});
+
+const SAVE_ERROR_MESSAGE =
+  'Your changes are still here. Retry now, or dismiss and keep working; the next save will try again.';
+const SAVE_ERROR_BUTTONS = [
+  { id: 'dismiss', label: 'Dismiss', variant: 'secondary' },
+  { id: 'retry', label: 'Retry', variant: 'primary' },
+];
+
+const saveError = errorOverlay({
+  title: 'Could not save lists',
+  message: SAVE_ERROR_MESSAGE,
+  detail: 'Permission denied (os error 13)',
+  buttons: SAVE_ERROR_BUTTONS,
+});
+
+const saveErrorNoDetail = errorOverlay({
+  title: 'Could not save lists',
+  message: SAVE_ERROR_MESSAGE,
+  buttons: SAVE_ERROR_BUTTONS,
+});
+
+const warningToast = toastOverlay({
+  title: 'Lists recovered',
+  message: 'Lists were recovered from a backup.',
+});
+
+const longMessageToast = toastOverlay({
+  title: 'Lists recovered',
+  message:
+    'Lists were recovered from a backup. The damaged file was kept as /home/user/.local/share/todify/lists.corrupt-2026-11-24T10-15-00.json',
+});
+
+const longTitleToast = toastOverlay({
+  title: 'Could not save the startup snapshot of your lists',
+  message: 'Todify will keep working, but there is no copy of the lists from before this session.',
+});
+
+/**
  * Builds a Welcome scene.
  *
  * @param {string} id - scene id
  * @param {string} label - caption in the scene list
  * @param {boolean} loading - value of the `loading` prop
+ * @param {SceneOverlay} [overlay] - overlay on top of the screen
  * @returns {Scene}
  */
-function welcomeScene(id, label, loading) {
+function welcomeScene(id, label, loading, overlay) {
   return {
     id,
     label,
     screen: Welcome,
     props: { loading },
     events: logEvents(['continue']),
+    ...(overlay && { overlay }),
   };
 }
 
@@ -93,15 +207,17 @@ function welcomeScene(id, label, loading) {
  * @param {string} label - caption in the scene list
  * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set to show
  * @param {boolean} [readOnly] - value of the `readOnly` prop
+ * @param {SceneOverlay} [overlay] - overlay on top of the screen
  * @returns {Scene}
  */
-function homeScene(id, label, lists, readOnly = false) {
+function homeScene(id, label, lists, readOnly = false, overlay) {
   return {
     id,
     label,
     screen: Home,
     props: { lists, readOnly },
     events: logEvents(['select', 'create', 'delete', 'home', 'settings']),
+    ...(overlay && { overlay }),
   };
 }
 
@@ -115,15 +231,22 @@ function homeScene(id, label, lists, readOnly = false) {
  * @param {Object} [options]
  * @param {number | null} [options.selectedId] - id of the selected list
  * @param {boolean} [options.readOnly] - value of the `readOnly` prop
+ * @param {SceneOverlay} [options.overlay] - overlay on top of the screen
  * @returns {Scene}
  */
-function listScene(id, label, lists, { selectedId = lists[0].id, readOnly = false } = {}) {
+function listScene(
+  id,
+  label,
+  lists,
+  { selectedId = lists[0].id, readOnly = false, overlay } = {},
+) {
   return {
     id,
     label,
     screen: List,
     props: { lists, selectedId, readOnly },
     events: logEvents(['select', 'delete', 'home', 'settings']),
+    ...(overlay && { overlay }),
   };
 }
 
@@ -135,15 +258,17 @@ function listScene(id, label, lists, { selectedId = lists[0].id, readOnly = fals
  * @param {Object} [options]
  * @param {boolean} [options.themeMenuOpen] - value of the `themeMenuOpen` prop
  * @param {string} [options.dataPath] - path of the data file
+ * @param {SceneOverlay} [options.overlay] - overlay on top of the screen
  * @returns {Scene}
  */
-function settingsScene(id, label, { themeMenuOpen = false, dataPath = DATA_PATH } = {}) {
+function settingsScene(id, label, { themeMenuOpen = false, dataPath = DATA_PATH, overlay } = {}) {
   return {
     id,
     label,
     screen: Settings,
     props: { theme: 'dark-blue', themes, themeMenuOpen, dataPath, version: APP_VERSION },
     events: logEvents(['theme', 'back']),
+    ...(overlay && { overlay }),
   };
 }
 
@@ -151,6 +276,7 @@ function settingsScene(id, label, { themeMenuOpen = false, dataPath = DATA_PATH 
 const records = [
   welcomeScene('welcome', 'Welcome', false),
   welcomeScene('welcome-loading', 'Welcome · loading', true),
+  welcomeScene('welcome-load-error', 'Welcome · load error', true, loadError),
   homeScene('home', 'Home', typicalLists),
   homeScene('home-no-lists', 'Home · no lists', noLists),
   homeScene('home-read-only', 'Home · read-only', typicalLists, true),
@@ -162,6 +288,25 @@ const records = [
   listScene('list-many-cards', 'List · many cards', manyCards),
   listScene('list-many-lists', 'List · many lists', manyLists),
   listScene('list-read-only', 'List · read-only', typicalLists, { readOnly: true }),
+  listScene('list-delete-confirm', 'List · delete confirmation', typicalLists, {
+    overlay: deleteConfirm(typicalLists[0].name),
+  }),
+  listScene('list-delete-confirm-long-name', 'List · delete confirmation, long name', longNames, {
+    overlay: deleteConfirm(longNames[0].name),
+  }),
+  listScene('list-save-error', 'List · save error', typicalLists, { overlay: saveError }),
+  listScene('list-save-error-no-detail', 'List · save error, no detail', typicalLists, {
+    overlay: saveErrorNoDetail,
+  }),
+  listScene('list-warning-toast', 'List · warning toast', typicalLists, {
+    overlay: warningToast,
+  }),
+  listScene('list-toast-long-message', 'List · toast, long message', typicalLists, {
+    overlay: longMessageToast,
+  }),
+  listScene('list-toast-long-title', 'List · toast, long title', typicalLists, {
+    overlay: longTitleToast,
+  }),
   settingsScene('settings', 'Settings'),
   settingsScene('settings-theme-menu-open', 'Settings · theme menu', { themeMenuOpen: true }),
   settingsScene('settings-long-path', 'Settings · long path', { dataPath: LONG_DATA_PATH }),

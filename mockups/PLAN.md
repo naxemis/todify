@@ -45,7 +45,7 @@ Visual mockups of the Todify GUI built with Vue. They are the reference for colo
   - [ ] Overlays render in a layer above the screen, inside the frame
   - [ ] Selected scene stored in the URL hash
   - [ ] Global light/dark switch
-  - [ ] Scenes: welcome; home with and without lists; list selected, unselected, and empty; list with delete confirmation; list with load error (read-only, work anyway, retry); list with save error; list with warning toast; read-only mode (if it looks different); settings
+  - [ ] Scenes: welcome; home with and without lists; list selected, unselected, and empty; list with delete confirmation; welcome with load error (read-only, work anyway, retry); list with save error; list with warning toast; read-only mode (if it looks different); settings
 - [ ] Visual pass
   - [ ] Set colors, fonts, and final spacing in `src/tokens.css` only
   - [ ] Check every scene in both themes
