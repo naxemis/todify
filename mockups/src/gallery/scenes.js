@@ -2,7 +2,8 @@
  * The single source of truth for the scene gallery. A scene is one screen in one
  * state, optionally with an overlay (a dialog or a toast) on top of it. This
  * file holds the `Scene` and `SceneOverlay` typedefs, the helper that builds
- * the event handlers, and the `scenes` array in display order.
+ * the event handlers, one small builder per screen, and the `scenes` array in
+ * display order. The scenes so far are plain screens without overlays.
  *
  * It holds data only: no templates, no styles, no state. The frame component
  * that renders a scene, the scene list, and the URL hash handling are not here.
@@ -13,7 +14,18 @@
 
 import Welcome from '../screens/Welcome.vue';
 import Home from '../screens/Home.vue';
-import { typicalLists, noLists } from '../fixtures/index.js';
+import List from '../screens/List.vue';
+import Settings from '../screens/Settings.vue';
+import {
+  typicalLists,
+  noLists,
+  emptyList,
+  noCards,
+  longNames,
+  manyLists,
+  manyCards,
+  themes,
+} from '../fixtures/index.js';
 
 /**
  * An overlay shown on top of a screen.
@@ -50,29 +62,109 @@ function logEvents(names) {
   );
 }
 
+// Shared by the Settings scenes. The long path has no spaces, so it cannot wrap.
+const DATA_DIR = '/home/user/.local/share/todify/';
+const DATA_PATH = `${DATA_DIR}lists.json`;
+const LONG_DATA_PATH = `${DATA_DIR}${'NoSpacesAnywhere'.repeat(5)}/lists.json`;
+const APP_VERSION = '0.1.0';
+
+/**
+ * Builds a Welcome scene.
+ *
+ * @param {string} id - scene id
+ * @param {string} label - caption in the scene list
+ * @param {boolean} loading - value of the `loading` prop
+ * @returns {Scene}
+ */
+function welcomeScene(id, label, loading) {
+  return {
+    id,
+    label,
+    screen: Welcome,
+    props: { loading },
+    events: logEvents(['continue']),
+  };
+}
+
+/**
+ * Builds a Home scene.
+ *
+ * @param {string} id - scene id
+ * @param {string} label - caption in the scene list
+ * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set to show
+ * @param {boolean} [readOnly] - value of the `readOnly` prop
+ * @returns {Scene}
+ */
+function homeScene(id, label, lists, readOnly = false) {
+  return {
+    id,
+    label,
+    screen: Home,
+    props: { lists, readOnly },
+    events: logEvents(['select', 'create', 'delete', 'home', 'settings']),
+  };
+}
+
+/**
+ * Builds a List scene. The first list of the set is selected unless
+ * `selectedId` says otherwise; pass `null` to select nothing.
+ *
+ * @param {string} id - scene id
+ * @param {string} label - caption in the scene list
+ * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set to show
+ * @param {Object} [options]
+ * @param {number | null} [options.selectedId] - id of the selected list
+ * @param {boolean} [options.readOnly] - value of the `readOnly` prop
+ * @returns {Scene}
+ */
+function listScene(id, label, lists, { selectedId = lists[0].id, readOnly = false } = {}) {
+  return {
+    id,
+    label,
+    screen: List,
+    props: { lists, selectedId, readOnly },
+    events: logEvents(['select', 'delete', 'home', 'settings']),
+  };
+}
+
+/**
+ * Builds a Settings scene with the dark blue theme selected.
+ *
+ * @param {string} id - scene id
+ * @param {string} label - caption in the scene list
+ * @param {Object} [options]
+ * @param {boolean} [options.themeMenuOpen] - value of the `themeMenuOpen` prop
+ * @param {string} [options.dataPath] - path of the data file
+ * @returns {Scene}
+ */
+function settingsScene(id, label, { themeMenuOpen = false, dataPath = DATA_PATH } = {}) {
+  return {
+    id,
+    label,
+    screen: Settings,
+    props: { theme: 'dark-blue', themes, themeMenuOpen, dataPath, version: APP_VERSION },
+    events: logEvents(['theme', 'back']),
+  };
+}
+
 /** @type {Scene[]} */
 const records = [
-  {
-    id: 'welcome',
-    label: 'Welcome',
-    screen: Welcome,
-    props: { loading: false },
-    events: logEvents(['continue']),
-  },
-  {
-    id: 'home',
-    label: 'Home',
-    screen: Home,
-    props: { lists: typicalLists },
-    events: logEvents(['select', 'create', 'delete', 'home', 'settings']),
-  },
-  {
-    id: 'home-no-lists',
-    label: 'Home, no lists',
-    screen: Home,
-    props: { lists: noLists },
-    events: logEvents(['select', 'create', 'delete', 'home', 'settings']),
-  },
+  welcomeScene('welcome', 'Welcome', false),
+  welcomeScene('welcome-loading', 'Welcome · loading', true),
+  homeScene('home', 'Home', typicalLists),
+  homeScene('home-no-lists', 'Home · no lists', noLists),
+  homeScene('home-read-only', 'Home · read-only', typicalLists, true),
+  listScene('list-selected', 'List · selected', typicalLists),
+  listScene('list-unselected', 'List · unselected', typicalLists, { selectedId: null }),
+  listScene('list-empty', 'List · empty', emptyList),
+  listScene('list-no-cards', 'List · no cards', noCards),
+  listScene('list-long-names', 'List · long names', longNames),
+  listScene('list-many-cards', 'List · many cards', manyCards),
+  listScene('list-many-lists', 'List · many lists', manyLists),
+  listScene('list-read-only', 'List · read-only', typicalLists, { readOnly: true }),
+  settingsScene('settings', 'Settings'),
+  settingsScene('settings-theme-menu-open', 'Settings · theme menu', { themeMenuOpen: true }),
+  settingsScene('settings-long-path', 'Settings · long path', { dataPath: LONG_DATA_PATH }),
 ];
 
 const ids = new Set();
