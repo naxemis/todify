@@ -12,9 +12,9 @@
  * - Drop "--", replace hyphens with underscores, uppercase everything:
  *   --button-padding-x -> BUTTON_PADDING_X.
  * - Exception, colors: they are still fields of the palette struct, not
- *   constants: --color-row-selected -> field row_selected. For now the
- *   palette has a single constant, DARK; the next theme adds a second
- *   constant without renaming anything.
+ *   constants: --color-row-selected -> field row_selected. Each theme is one
+ *   palette constant named after the theme id: dark-blue -> DARK_BLUE.
+ *   A new theme adds a constant without renaming any field.
  * - Exception, gallery chrome: the --gallery-* tokens describe only the
  *   preview tool (scene gallery and token pages). They have no Rust
  *   counterpart and must not be mapped.
@@ -118,8 +118,10 @@
   --font-size-dialog-title: 16px;
   --font-size-screen-title: 20px;
 
-  /* Colors: a single dark theme for now. A light theme may be added later
-     under these same names. */
+  /* Colors: the default theme, dark-blue (DARK_BLUE in Rust). Every other
+     theme gets its own [data-theme="<id>"] block later, with these same
+     --color-* names; until then it inherits these values. The gallery sets
+     data-theme on <html> (see gallery/Gallery.vue). */
   --color-window: #121829;
   --color-panel: #1c2440; /* dialog, toast, table */
   --color-card: #252e4d; /* card tile on a board column */

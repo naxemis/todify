@@ -1,9 +1,22 @@
 <!--
   Scene gallery: a list of scenes on the left and the frame with the selected
-  scene on the right. The left column is a column of groups; for now it has one
-  group, the scene list. The theme picker and the "Tokens" entry will be added
-  above it later.
-  Holds one piece of state: `selectedId`, the id of the selected scene. The
+  scene on the right. The left column is a column of groups; for now it has two,
+  each with a header: "Theme" (one button per theme) above "Scenes" (the scene
+  list). The "Tokens" entry will be added later.
+  Themes come from `themes` in `../fixtures/index.js` (`fixtures/themes.js`);
+  the first one, 'dark-blue', is the default. The selected theme id is the second
+  piece of state, `themeId`. It is not kept in the hash or in localStorage, so
+  a reload returns to the default theme. Every change of it, and the initial
+  value set synchronously during setup, writes the id to the `data-theme`
+  attribute of <html>, so the tokens cascade over the whole page and the frame.
+  The attribute is removed on unmount so HMR does not leave the old state. The
+  default theme has no [data-theme] block in `tokens.css`; other themes will
+  get one each, until then they inherit the default colors.
+  The `theme` prop of the Settings scenes describes the state of the screen,
+  not the colors of the gallery, and is unrelated to this switch.
+  The theme buttons are native buttons like the scene items, not the Dropdown
+  or Button widgets: the gallery chrome is not part of the app.
+  The first piece of state is `selectedId`, the id of the selected scene. The
   record of the scene is never kept in the state: it is computed from the id by
   a lookup in `scenes`, because the records are frozen (see `./scenes.js`).
   The selected scene comes from the URL hash (for example `#list-delete-confirm`),
@@ -27,7 +40,8 @@
 -->
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { themes } from '../fixtures/index.js';
 import SceneFrame from './SceneFrame.vue';
 import { scenes } from './scenes.js';
 
@@ -59,6 +73,15 @@ const selectedId = ref(readSelectedId());
 
 const selectedScene = computed(() => scenes.find((scene) => scene.id === selectedId.value));
 
+// The first theme is the default one, the colors of `:root` in tokens.css.
+const themeId = ref(themes[0].id);
+
+// Synchronous, so the first render already has the attribute; then on every change.
+document.documentElement.dataset.theme = themeId.value;
+watch(themeId, (id) => {
+  document.documentElement.dataset.theme = id;
+});
+
 const group = ref(null);
 
 // A click only changes the hash; the `hashchange` listener updates the state.
@@ -77,13 +100,29 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('hashchange', onHashChange);
+  delete document.documentElement.dataset.theme;
 });
 </script>
 
 <template>
   <div class="gallery">
     <div class="column">
+      <div class="group">
+        <div class="group-header">Theme</div>
+        <button
+          v-for="theme in themes"
+          :key="theme.id"
+          type="button"
+          class="item"
+          :class="{ selected: theme.id === themeId }"
+          :aria-current="theme.id === themeId ? 'true' : undefined"
+          @click="themeId = theme.id"
+        >
+          {{ theme.label }}
+        </button>
+      </div>
       <div ref="group" class="group">
+        <div class="group-header">Scenes</div>
         <button
           v-for="scene in scenes"
           :key="scene.id"
@@ -132,6 +171,12 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--gallery-item-gap);
+}
+
+.group-header {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
 }
 
 /* Native button without the browser look: everything is reset or inherited. */
