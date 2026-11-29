@@ -3,13 +3,12 @@ import TokenPreview from "./TokenPreview.vue";
 import WidgetPreview from "./WidgetPreview.vue";
 import OverlayPreview from "./OverlayPreview.vue";
 import ScreenPreview from "./ScreenPreview.vue";
-import SceneFrame from "../gallery/SceneFrame.vue";
-import { scenes } from "../gallery/scenes.js";
+import Gallery from "../gallery/Gallery.vue";
 </script>
 
 <template>
-  <!-- Temporary, until step 4: the gallery will replace this single scene. -->
-  <SceneFrame :scene="scenes[0]" />
+  <!-- Temporary, until step 11: the old previews stay below the gallery until then. -->
+  <Gallery />
   <TokenPreview />
   <WidgetPreview />
   <OverlayPreview />
