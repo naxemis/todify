@@ -92,6 +92,8 @@
   --gallery-swatch-row-gap: 4px; /* between swatch list rows */
   --gallery-contrast-sample-width: 48px; /* width of a contrast sample */
   --gallery-contrast-label-width: 360px; /* pair description; fixed, so the ratios form a column */
+  --gallery-all-scenes-gap: 24px; /* between the scene blocks of the "All scenes" view */
+  --gallery-all-scenes-label-gap: 8px; /* between a scene label and its frame */
 
   /* Corner radius (theme-independent) */
   --button-radius: 6px;
