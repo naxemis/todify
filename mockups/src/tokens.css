@@ -148,9 +148,10 @@
   --font-size-screen-title: 20px;
 
   /* Colors: the default theme, dark-blue (DARK_BLUE in Rust). Every other
-     theme gets its own [data-theme="<id>"] block later, with these same
-     --color-* names; until then it inherits these values. The gallery sets
-     data-theme on <html> (see gallery/Gallery.vue). */
+     theme gets its own [data-theme="<id>"] block, with these same --color-*
+     names. Light has one below; the remaining placeholders inherit these
+     values until they get theirs. The gallery sets data-theme on <html> (see
+     gallery/Gallery.vue). */
   --color-window: #121829;
   --color-panel: #1c2440; /* dialog, toast, table */
   --color-card: #252e4d; /* card tile on a board column */
@@ -178,4 +179,32 @@
   --color-read-only: #e8cf96; /* read-only mode indicator in a screen header */
   --color-backdrop: rgba(0, 0, 0, 0.5); /* dims the screen under a dialog */
   --color-shadow: rgba(0, 0, 0, 0.4); /* dialog and toast shadow */
+}
+
+/* The Light theme (LIGHT in Rust). Surfaces: cards are the lightest, board
+   columns are darker than the window. The primary button darkens on hover
+   instead of lightening. */
+[data-theme="light"] {
+  --color-window: #f6f7fb;
+  --color-panel: #e6e9f1; /* darker than the window, not lighter */
+  --color-card: #ffffff;
+  --color-sidebar: #eceef4;
+  --color-row-hover: #e0e4ee; /* rows darken on hover and selection */
+  --color-row-selected: #d6dbea;
+  --color-border: #737c99;
+  --color-separator: #d6dbe6;
+  --color-text: #1b1f2e;
+  --color-text-secondary: #5b6275;
+  --color-primary-button: #3654d6;
+  --color-primary-button-hover: #2f4bc4; /* darkens */
+  --color-primary-button-text: #ffffff;
+  --color-secondary-button-text: #4a5168;
+  --color-secondary-button-text-hover: #1b1f2e;
+  --color-danger-button: #fde8ec;
+  --color-danger-button-hover: #fbd5dd; /* darkens */
+  --color-danger-button-text: #b4233c;
+  --color-toast-title: #8a5a00;
+  --color-read-only: #8a5a00;
+  --color-backdrop: rgba(15, 20, 35, 0.35);
+  --color-shadow: rgba(15, 20, 35, 0.16);
 }
