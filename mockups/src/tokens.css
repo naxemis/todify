@@ -23,6 +23,27 @@
  * - Lengths: px only.
  * - Colors: #rrggbb or rgba(r, g, b, a).
  * - Line height: a unitless number.
+ *
+ * Scale
+ * New tokens pick their value from these sets; no one-off values.
+ * - Spacing (padding, gap, offset): 4, 8, 12, 16 or 24px. If none fits,
+ *   extend the set here on purpose (the next step is 32px) instead of giving
+ *   one token its own value.
+ * - The only exception is --button-padding-y: 6px. It makes a button about
+ *   30px tall (one line of body text at --line-height plus padding), a bit
+ *   less than --row-height. 7px would give 32px but is off the scale, and a
+ *   fixed button height would need separate content centering in Iced.
+ * - Component sizes (widths, row height, window frame) are not spacing, but
+ *   must be multiples of 4px. The exception is the 640x480 frame, which
+ *   follows window_size in gui/src/main.rs.
+ * - Corner radius: 4, 6, 8 or 10px, growing with the size of the element:
+ *   row 4 < button, field, card 6 < board column 8 < dialog and toast 10.
+ *   A nested element has a smaller radius than its parent.
+ * - Text: size 12, 14, 16 or 20px; weight 400 or 600 only. --line-height 1.3
+ *   is the default relative line height in Iced.
+ * - The --gallery-* tokens are not bound by these rules. They use the same
+ *   sets where possible, but their sizes (e.g. gallery column widths) may be
+ *   any multiple of 4px.
  */
 
 @font-face {
@@ -60,7 +81,7 @@
   --row-padding-x: 12px; /* sidebar and table rows */
   --row-height: 32px; /* content is centered vertically, so no vertical padding */
   --button-padding-x: 12px;
-  --button-padding-y: 6px;
+  --button-padding-y: 6px; /* the only off-scale spacing, see "Scale" above */
   --button-gap: 8px; /* between buttons in a row */
   --dropdown-width: 200px; /* width of the dropdown field and its menu */
   --dropdown-handle-gap: 8px; /* between the dropdown value and its arrow */
@@ -95,6 +116,7 @@
   --gallery-all-scenes-gap: 24px; /* between the scene blocks of the "All scenes" view */
   --gallery-all-scenes-label-gap: 8px; /* between a scene label and its frame */
 
+  /* Radii grow with element size; a nested element's radius is smaller than its parent's. */
   /* Corner radius (theme-independent) */
   --button-radius: 6px;
   --dropdown-radius: 6px; /* dropdown field and menu */

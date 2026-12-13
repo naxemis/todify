@@ -50,7 +50,7 @@ Visual mockups of the Todify GUI built with Vue. They are the reference for colo
 - [ ] Visual pass
   - [ ] Set colors, fonts, and final spacing in `src/tokens.css` only
   - [ ] Check every scene in every theme
-  - [ ] Extend the scale instead of adding one-off values
+  - [x] Extend the scale instead of adding one-off values
   - [ ] Confirm no color or `px` literals exist outside `src/tokens.css`
 - [ ] Handoff to Iced
   - [ ] Map every token to a constant in the `gui` style module
