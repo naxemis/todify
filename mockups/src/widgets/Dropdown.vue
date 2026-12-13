@@ -13,8 +13,9 @@
   layout. This is the only departure from flexbox (`position: absolute`), like
   the overlay layer in src/gallery/SceneFrame.vue, because the menu is an
   overlay in Iced.
-  While open, the field and the menu join into one block: the field's bottom
-  corners and the menu's top corners are square, and the two borders overlap.
+  While open, the field's bottom corners and the menu's top corners are square.
+  The two borders do not overlap, because Iced places the menu below the field
+  and a `Border` has one width on every side.
   Iced has a single highlight color in the menu: it marks both the selected
   option and the one under the cursor.
   Edge cases: nothing selected shows the placeholder in the secondary color,
@@ -81,7 +82,7 @@ const emit = defineEmits(['select']);
   cursor: pointer;
 }
 
-/* Open: the field and the menu form one block, so the field's bottom corners are square. */
+/* Open: the menu sits right below the field, so the field's bottom corners are square. */
 .field.open {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
@@ -106,12 +107,12 @@ const emit = defineEmits(['select']);
 }
 
 /* Overlay: lies over the content below the field, so it takes no layout space.
-   It starts one border width higher, so its top border covers the field's
-   bottom border and the seam is a single line. The top corners are square
+   It starts right below the field, as in Iced, so the seam is two lines (the
+   field's bottom border and the menu's top border). The top corners are square
    to join the field. */
 .menu {
   position: absolute;
-  top: calc(100% - var(--border-width));
+  top: 100%;
   left: 0;
   width: 100%;
   box-sizing: border-box;
