@@ -39,13 +39,14 @@ Visual mockups of the Todify GUI built with Vue. They are the reference for colo
   - [x] Home
   - [x] List: sidebar, table, empty state when nothing is selected
   - [x] Settings
-- [ ] Scene gallery
-  - [ ] Scene list on the left, 640×480 frame on the right
-  - [ ] Scene record: screen, screen state, optional overlay
-  - [ ] Overlays render in a layer above the screen, inside the frame
-  - [ ] Selected scene stored in the URL hash
-  - [ ] Global theme switch (themes from `fixtures/themes.js`)
-  - [ ] Scenes: welcome; home with and without lists; list selected, unselected, and empty; list with delete confirmation; welcome with load error (read-only, work anyway, retry); list with save error; list with warning toast; read-only mode (if it looks different); settings
+- [x] Scene gallery
+  - [x] Scene list on the left, 640×480 frame on the right
+  - [x] Scene record: screen, screen state, optional overlay
+  - [x] Overlays render in a layer above the screen, inside the frame
+  - [x] Selected scene stored in the URL hash
+  - [x] Global theme switch (themes from `fixtures/themes.js`)
+  - [x] Token preview as a gallery entry (`#tokens`)
+  - [x] Scenes: welcome; home with and without lists; list selected, unselected, and empty; list with delete confirmation; welcome with load error (read-only, work anyway, retry); list with save error; list with warning toast; read-only mode (if it looks different); settings
 - [ ] Visual pass
   - [ ] Set colors, fonts, and final spacing in `src/tokens.css` only
   - [ ] Check every scene in every theme
