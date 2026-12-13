@@ -11,7 +11,8 @@
   states.
   The menu lies over the content right below the field and does not move the
   layout. This is the only departure from flexbox (`position: absolute`), like
-  the layer in OverlayPreview.vue, because the menu is an overlay in Iced.
+  the overlay layer in src/gallery/SceneFrame.vue, because the menu is an
+  overlay in Iced.
   While open, the field and the menu join into one block: the field's bottom
   corners and the menu's top corners are square, and the two borders overlap.
   Iced has a single highlight color in the menu: it marks both the selected

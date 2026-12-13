@@ -1,7 +1,7 @@
 <script setup>
-import Main from './components/Main.vue'
+import Gallery from './gallery/Gallery.vue'
 </script>
 
 <template>
-  <Main />
+  <Gallery />
 </template>
