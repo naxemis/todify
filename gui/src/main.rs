@@ -43,6 +43,7 @@ mod app;
 mod overlays;
 mod preferences;
 mod screens;
+mod style;
 pub mod widgets;
 
 fn main() -> iced::Result {
@@ -52,7 +53,7 @@ fn main() -> iced::Result {
         // Both weights are registered because Iced falls back silently.
         .font(include_bytes!("../assets/fonts/Inter-Regular.ttf"))
         .font(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"))
-        .default_font(iced::Font::with_name("Inter"))
-        .window_size((640, 480))
+        .default_font(style::FONT_NORMAL)
+        .window_size((style::FRAME_WIDTH, style::FRAME_HEIGHT))
         .run()
 }
