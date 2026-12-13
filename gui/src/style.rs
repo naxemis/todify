@@ -6,9 +6,26 @@
 //! This is the Rust counterpart of `mockups/src/tokens.css`, and the names follow
 //! the mapping in its header. Never change a value here without changing the
 //! token, and the other way around.
+//!
+//! # Style functions
+//!
+//! The submodules turn a [`Palette`] into the style of one kind of widget:
+//!
+//! - a style function takes our own [`Palette`] explicitly (by value, it is
+//!   `Copy`) and the status of the widget, and returns the `Style` of that
+//!   widget in Iced;
+//! - a widget calls it in a closure and ignores the `&Theme` of Iced:
+//!   `.style(move |_theme, status| style::button::primary(palette, status))`;
+//! - we do not use `iced::Theme::custom`: its palette has only a few colors and
+//!   would lose our fields.
+//!
+//! The mockups define only rest and hover, so a pressed widget looks like a
+//! hovered one, and a disabled widget looks like an active one.
 
 // No widget uses this module yet. Remove this once widgets use it.
 #![allow(dead_code)]
+
+pub mod button;
 
 use iced::{Color, Font, color, font::Weight};
 
