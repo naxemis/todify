@@ -13,7 +13,7 @@
   tokens, because it shows app elements.
   The "Contrast" section shows the WCAG contrast ratio of the hand-picked
   foreground/background pairs in `contrastPairs`; a pair with an alpha value is
-  not measured, and the minimum ratios may change later for individual themes.
+  not measured. A theme can override the minimum ratios in `themeMinimums`.
 -->
 
 <script setup>
@@ -71,8 +71,8 @@ onMounted(readValues);
 // after the DOM update, so it never reads the colors of the previous theme.
 watch(() => props.themeId, readValues, { flush: "post" });
 
-// Minimum ratios: 4.5 is WCAG AA for normal text, 3.0 is for UI elements that
-// are not text.
+// Default minimum ratios: 4.5 is WCAG AA for normal text, 3.0 is for UI
+// elements that are not text. `themeMinimums` can override them per theme.
 const contrastPairs = [
   { foreground: "--color-text", background: "--color-window", minimum: 4.5, kind: "text" },
   { foreground: "--color-text", background: "--color-panel", minimum: 4.5, kind: "text" },
@@ -92,6 +92,13 @@ const contrastPairs = [
   { foreground: "--color-border", background: "--color-panel", minimum: 3.0, kind: "border" },
   { foreground: "--color-border", background: "--color-window", minimum: 3.0, kind: "border" },
 ];
+
+// Stricter minimums by theme id and pair kind; a theme without an entry uses the
+// minimums of `contrastPairs`. High Contrast is the accessibility theme: WCAG
+// AAA (7.0) for text, and 4.5 for borders.
+const themeMinimums = {
+  "high-contrast": { text: 7.0, border: 4.5 },
+};
 
 const pairTokens = new Set(
   contrastPairs.flatMap((pair) => [pair.foreground, pair.background]),
@@ -162,11 +169,12 @@ const contrastRows = computed(() => {
       return { ...pair, result: "n/a (alpha)", status: null };
     }
     const ratio = contrastRatio(foreground, background);
+    const minimum = themeMinimums[props.themeId]?.[pair.kind] ?? pair.minimum;
     return {
       ...pair,
-      result: `${ratio.toFixed(2)} / ${pair.minimum.toFixed(1)}`,
+      result: `${ratio.toFixed(2)} / ${minimum.toFixed(1)}`,
       // Compared before rounding, so 4.496 is shown as 4.50 and still fails.
-      status: ratio >= pair.minimum ? "OK" : "FAIL",
+      status: ratio >= minimum ? "OK" : "FAIL",
     };
   });
 });

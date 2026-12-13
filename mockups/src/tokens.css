@@ -147,11 +147,11 @@
   --font-size-dialog-title: 16px;
   --font-size-screen-title: 20px;
 
-  /* Colors: the default theme, dark-blue (DARK_BLUE in Rust). Every other
-     theme gets its own [data-theme="<id>"] block, with these same --color-*
-     names. Light and Graphite have theirs below; the remaining placeholder
-     inherits these values until it gets its own. The gallery sets data-theme
-     on <html> (see gallery/Gallery.vue). */
+  /* Colors: :root is the default theme, dark-blue (DARK_BLUE in Rust). Every
+     other theme has its own [data-theme="<id>"] block below, with the full set
+     of these same --color-* names. A token missing from a block silently
+     inherits the Dark Blue value, so every block must be complete. The gallery
+     sets data-theme on <html> (see gallery/Gallery.vue). */
   --color-window: #121829;
   --color-panel: #1c2440; /* dialog, toast, table */
   --color-card: #252e4d; /* card tile on a board column */
@@ -235,4 +235,32 @@
   --color-read-only: #e8cf96;
   --color-backdrop: rgba(0, 0, 0, 0.55); /* stronger: the window is closer to black */
   --color-shadow: rgba(0, 0, 0, 0.45); /* stronger, like the backdrop */
+}
+
+/* The High Contrast theme (HIGH_CONTRAST in Rust). Minimum contrast ratios are
+   7.0 for text and 4.5 for borders. Hover and selection differ in lightness.
+   The accent is darker than in the other themes because of the 7.0 minimum. */
+[data-theme="high-contrast"] {
+  --color-window: #0d0d0d;
+  --color-panel: #1c1c1c;
+  --color-card: #2e2e2e;
+  --color-sidebar: #000000;
+  --color-row-hover: #262626;
+  --color-row-selected: #404040;
+  --color-border: #a0a0a0;
+  --color-separator: #5a5a5a;
+  --color-text: #ffffff;
+  --color-text-secondary: #c4c4c4;
+  --color-primary-button: #1f3aa8;
+  --color-primary-button-hover: #2f4bc4;
+  --color-primary-button-text: #ffffff;
+  --color-secondary-button-text: #c4c4c4;
+  --color-secondary-button-text-hover: #ffffff;
+  --color-danger-button: #4a0f1a;
+  --color-danger-button-hover: #5c1422;
+  --color-danger-button-text: #ffb3bf;
+  --color-toast-title: #ffd166;
+  --color-read-only: #ffd166;
+  --color-backdrop: rgba(0, 0, 0, 0.7);
+  --color-shadow: rgba(0, 0, 0, 0.6);
 }

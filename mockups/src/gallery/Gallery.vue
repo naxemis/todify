@@ -18,8 +18,8 @@
   value set synchronously during setup, writes the id to the `data-theme`
   attribute of <html>, so the tokens cascade over the whole page and the frame.
   The attribute is removed on unmount so HMR does not leave the old state. The
-  default theme has no [data-theme] block in `tokens.css`; other themes will
-  get one each, until then they inherit the default colors.
+  default theme has no [data-theme] block in `tokens.css` (its colors are in
+  `:root`); every other theme has its own block.
   The `theme` prop of the Settings scenes describes the state of the screen,
   not the colors of the gallery, and is unrelated to this switch.
   The theme buttons are native buttons like the scene items, not the Dropdown
