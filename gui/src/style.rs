@@ -28,7 +28,9 @@
 pub mod button;
 pub mod container;
 pub mod dropdown;
+pub mod scrollable;
 pub mod sidebar;
+pub mod text;
 
 use iced::{Color, Font, Shadow, Vector, color, font::Weight};
 

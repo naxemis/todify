@@ -52,10 +52,10 @@ Visual mockups of the Todify GUI built with Vue. They are the reference for colo
   - [x] Check every scene in every theme
   - [x] Extend the scale instead of adding one-off values
   - [x] Confirm no color or `px` literals exist outside `src/tokens.css` (`npm run check:tokens`)
-- [ ] Handoff to Iced
+- [x] Handoff to Iced
   - [x] Map every token to a constant in the `gui` style module
-  - [ ] Map every component style (button, dialog container, table row) to an Iced style function
-  - [ ] Simplify anything that does not translate back in the mockups
+  - [x] Map every component style (button, dialog container, table row) to an Iced style function
+  - [x] Simplify anything that does not translate back in the mockups
 - [ ] Docker
   - [ ] Decide what the container serves: Vite dev server with mounted sources, or a static build
   - [ ] `Dockerfile` in `mockups/`
