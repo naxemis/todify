@@ -87,6 +87,9 @@
   --gallery-item-radius: 4px; /* scene list item */
   --gallery-section-gap: 24px; /* between the sections of the token preview page */
   --gallery-section-header-gap: 8px; /* between a token section header and its content */
+  --gallery-swatch-size: 32px; /* side of a color swatch square */
+  --gallery-swatch-gap: 8px; /* between a swatch, its token name and its value */
+  --gallery-swatch-row-gap: 4px; /* between swatch list rows */
 
   /* Corner radius (theme-independent) */
   --button-radius: 6px;

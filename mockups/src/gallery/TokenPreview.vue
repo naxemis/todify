@@ -8,10 +8,9 @@
   mount and again after every change of the `themeId` prop.
   Needed for PLAN.md section 8 (choosing the colors) and section 9 (mapping the
   tokens to Rust).
-  The page layout uses the gallery chrome tokens, except inside the swatch list,
-  which has no --gallery-* tokens yet. The page has no padding of its own,
-  because the gallery already pads it. The sample window uses the app tokens,
-  because it shows app elements.
+  The page layout uses the gallery chrome tokens. The page has no padding of its
+  own, because the gallery already pads it. The sample window uses the app
+  tokens, because it shows app elements.
 -->
 
 <script setup>
@@ -133,20 +132,19 @@ watch(() => props.themeId, readValues, { flush: "post" });
 .swatch-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sidebar-item-gap);
+  gap: var(--gallery-swatch-row-gap);
 }
 
 .swatch-row {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: var(--button-gap);
+  gap: var(--gallery-swatch-gap);
 }
 
-/* No swatch size token exists, so the row height is reused as a square. */
 .swatch {
-  width: var(--row-height);
-  height: var(--row-height);
+  width: var(--gallery-swatch-size);
+  height: var(--gallery-swatch-size);
   border: var(--border-width) solid var(--color-border);
 }
 
