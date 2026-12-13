@@ -6,6 +6,15 @@ Simple to-do app built with Rust and Iced. Organize tasks into lists with custom
 
 Project is under development. Code from old repository has been rebuilt.
 
+## Authorship
+
+The application logic (`core/` and the application code in `gui/`) is written by the author.
+
+The color palettes and how each part should look and behave were specified by the author. [Claude Code](https://claude.com/claude-code) implemented them from those specifications, with the author's review:
+
+- `mockups/`: the Vue design mockups, including the design tokens, themes and components;
+- `gui/src/style/`: the translation of the mockup tokens into Iced constants and style functions.
+
 ## Features
 
 ### Minimal Viable Product
