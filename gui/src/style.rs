@@ -1,7 +1,7 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-//! Sizes and typography of the GUI.
+//! Sizes, typography and colors of the GUI.
 //!
 //! This is the Rust counterpart of `mockups/src/tokens.css`, and the names follow
 //! the mapping in its header. Never change a value here without changing the
@@ -10,7 +10,7 @@
 // No widget uses this module yet. Remove this once widgets use it.
 #![allow(dead_code)]
 
-use iced::{Font, font::Weight};
+use iced::{Color, Font, color, font::Weight};
 
 // Spacing and sizes (theme-independent)
 
@@ -126,4 +126,78 @@ pub const FONT_NORMAL: Font = Font {
 pub const FONT_SEMIBOLD: Font = Font {
     weight: FONT_WEIGHT_SEMIBOLD,
     ..Font::with_name(FONT_FAMILY)
+};
+
+// Colors
+
+/// The colors of one theme, one field per `--color-*` token.
+///
+/// A new theme adds a constant of this type and never renames a field.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    pub window: Color,
+    /// Dialog, toast, table.
+    pub panel: Color,
+    /// Card tile on a board column.
+    pub card: Color,
+    pub sidebar: Color,
+    pub row_hover: Color,
+    /// Selected list.
+    pub row_selected: Color,
+    /// Element boundaries (Dropdown field and menu, dialog, toast); contrast at
+    /// least 3.0 on panel and window.
+    pub border: Color,
+    /// Sidebar separators; decorative, no minimum contrast.
+    pub separator: Color,
+    pub text: Color,
+    /// Captions, empty states.
+    pub text_secondary: Color,
+    /// The primary button is filled but muted, in the tone of the theme; only
+    /// High Contrast makes it stand out. Its text must keep a contrast of at
+    /// least 4.5 on both the base and the hover color.
+    pub primary_button: Color,
+    pub primary_button_hover: Color,
+    pub primary_button_text: Color,
+    /// The secondary button (e.g. Cancel) never has a background; hover only
+    /// changes the text color.
+    pub secondary_button_text: Color,
+    pub secondary_button_text_hover: Color,
+    /// Delete.
+    pub danger_button: Color,
+    pub danger_button_hover: Color,
+    pub danger_button_text: Color,
+    /// Warning title in the toast.
+    pub toast_title: Color,
+    /// Read-only mode indicator in a screen header.
+    pub read_only: Color,
+    /// Dims the screen under a dialog.
+    pub backdrop: Color,
+    /// Dialog and toast shadow.
+    pub shadow: Color,
+}
+
+/// The default theme, Dark Blue: `:root` in `tokens.css`.
+pub const DARK_BLUE: Palette = Palette {
+    window: color!(0x121829),
+    panel: color!(0x1c2440),
+    card: color!(0x252e4d),
+    sidebar: color!(0x0e1322),
+    row_hover: color!(0x1a2135),
+    row_selected: color!(0x28324f),
+    border: color!(0x6a7499),
+    separator: color!(0x262f4a),
+    text: color!(0xfafaff),
+    text_secondary: color!(0x9aa2c2),
+    primary_button: color!(0x283152),
+    primary_button_hover: color!(0x303a5e),
+    primary_button_text: color!(0xfafaff),
+    secondary_button_text: color!(0xb2b8d1),
+    secondary_button_text_hover: color!(0xfafaff),
+    danger_button: color!(0x3a2440),
+    danger_button_hover: color!(0x462b4d),
+    danger_button_text: color!(0xf08fa0),
+    toast_title: color!(0xe8cf96),
+    read_only: color!(0xe8cf96),
+    backdrop: color!(0, 0, 0, 0.5),
+    shadow: color!(0, 0, 0, 0.4),
 };
