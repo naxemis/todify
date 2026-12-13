@@ -138,8 +138,11 @@
   --color-border: #262f4a; /* sidebar separators, Dropdown field and menu, dialog, toast */
   --color-text: #fafaff;
   --color-text-secondary: #9aa2c2; /* captions, empty states */
-  --color-primary-button: #283152;
-  --color-primary-button-hover: #303a5e;
+  /* The primary button is the only accent color of the theme; selection and
+     the other buttons stay neutral. Its text must keep a contrast of at least
+     4.5 on both the base and the hover color. */
+  --color-primary-button: #3654d6;
+  --color-primary-button-hover: #3f5fe0;
   --color-primary-button-text: #fafaff;
   /* The secondary button (e.g. Cancel) never has a background; hover only
      changes the text color. */
