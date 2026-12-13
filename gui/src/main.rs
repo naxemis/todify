@@ -43,11 +43,17 @@ mod app;
 mod overlays;
 mod preferences;
 mod screens;
+mod style;
 pub mod widgets;
 
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title("Todify")
-        .window_size((640, 480))
+        // Fonts from mockups/public/fonts, the mockups' --font-family.
+        // Both weights are registered because Iced falls back silently.
+        .font(include_bytes!("../assets/fonts/Inter-Regular.ttf"))
+        .font(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"))
+        .default_font(style::FONT_NORMAL)
+        .window_size((style::FRAME_WIDTH, style::FRAME_HEIGHT))
         .run()
 }

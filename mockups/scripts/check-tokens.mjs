@@ -1,6 +1,6 @@
 /*
  * Checks that no color or length literal exists outside src/tokens.css, the
- * "Components contain no literal values" rule of PLAN.md.
+ * "Components contain no literals" rule in the header of src/tokens.css.
  *
  * Scope, everything under src/, recursively:
  *   - .css files, except src/tokens.css,

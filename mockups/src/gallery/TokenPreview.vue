@@ -6,8 +6,7 @@
   in a `:root` rule, in file order, so a new color in `tokens.css` cannot be
   left out. The names are collected once, during setup; the values are read on
   mount and again after every change of the `themeId` prop.
-  Needed for PLAN.md section 8 (choosing the colors) and section 9 (mapping the
-  tokens to Rust).
+  Used to choose the colors and to map the tokens to Rust.
   The page layout uses the gallery chrome tokens. The page has no padding of its
   own, because the gallery already pads it. The sample window uses the app
   tokens, because it shows app elements.

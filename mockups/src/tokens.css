@@ -3,6 +3,12 @@
  * Components contain no literals; they only reference these variables.
  * The mockups are the visual reference for the Iced GUI (gui/).
  *
+ * What the mockups may use
+ * - Only what Iced can reproduce: background, border (width, radius, color),
+ *   container shadow, padding, spacing, row/column layout, one font family,
+ *   text sizes.
+ * - No animations, transitions, CSS grid or blur. Hover changes only a color.
+ *
  * Naming
  * - A token name says what it applies to, e.g. --button-padding-x,
  *   --dialog-radius, --color-row-selected.
@@ -88,8 +94,7 @@
   --dialog-width: 360px;
   --dialog-padding: 16px; /* inside the dialog */
   --dialog-gap: 12px; /* between title, body and button row */
-  --toast-min-width: 160px; /* the toast grows with its content, between min and max */
-  --toast-max-width: 320px;
+  --toast-max-width: 320px; /* the toast grows with its content up to this width, then the text wraps */
   --toast-padding: 12px;
   --toast-offset: 16px; /* distance from the window edge */
   --toast-gap: 4px; /* between the title row and the message */
