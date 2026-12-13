@@ -2,6 +2,8 @@
   Toast: a short warning that does not need a decision, for example that the
   lists were recovered from a backup. A column: a first row with the title and
   a "×" button, and the message below it. There is no icon.
+  The title has the warning color (`--color-toast-title`) and the message has
+  the secondary text color.
   Receives `title` and `message` (both required). Holds no state of its own.
   Emits `dismiss`, without a parameter, when the "×" button is clicked; the
   parent decides what happens next. In the GUI the toast also disappears by
@@ -77,7 +79,7 @@ const emit = defineEmits(['dismiss']);
   min-width: 0;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-text);
+  color: var(--color-toast-title);
   overflow-wrap: anywhere;
 }
 
