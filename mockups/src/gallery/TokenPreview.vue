@@ -90,7 +90,7 @@ const contrastPairs = [
   { foreground: "--color-toast-title", background: "--color-panel", minimum: 4.5, kind: "text" },
   { foreground: "--color-read-only", background: "--color-window", minimum: 4.5, kind: "text" },
   { foreground: "--color-border", background: "--color-panel", minimum: 3.0, kind: "border" },
-  { foreground: "--color-border", background: "--color-sidebar", minimum: 3.0, kind: "border" },
+  { foreground: "--color-border", background: "--color-window", minimum: 3.0, kind: "border" },
 ];
 
 const pairTokens = new Set(

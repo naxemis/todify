@@ -135,7 +135,8 @@
   --color-sidebar: #0e1322;
   --color-row-hover: #1a2135;
   --color-row-selected: #222b45; /* selected list */
-  --color-border: #262f4a; /* sidebar separators, Dropdown field and menu, dialog, toast */
+  --color-border: #6a7499; /* element boundaries (Dropdown field and menu, dialog, toast); contrast at least 3.0 on panel and window */
+  --color-separator: #262f4a; /* sidebar separators; decorative, no minimum contrast */
   --color-text: #fafaff;
   --color-text-secondary: #9aa2c2; /* captions, empty states */
   /* The primary button is the only accent color of the theme; selection and
