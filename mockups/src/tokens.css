@@ -66,7 +66,7 @@
   --sidebar-width: 180px;
   --sidebar-padding: 8px; /* inside the sidebar */
   --sidebar-item-gap: 4px; /* between lists in the sidebar */
-  --screen-header-gap: 12px; /* between a screen header and its content */
+  --screen-header-gap: 16px; /* between a screen header and its content */
   --screen-header-item-gap: 8px; /* between the items of a screen header row */
   --empty-state-gap: 12px; /* between the lines and the button of a screen's centered block, e.g. the Home hint */
   --settings-section-gap: 16px; /* between the sections of the Settings screen */
@@ -157,16 +157,16 @@
   --color-card: #252e4d; /* card tile on a board column */
   --color-sidebar: #0e1322;
   --color-row-hover: #1a2135;
-  --color-row-selected: #222b45; /* selected list */
+  --color-row-selected: #28324f; /* selected list */
   --color-border: #6a7499; /* element boundaries (Dropdown field and menu, dialog, toast); contrast at least 3.0 on panel and window */
   --color-separator: #262f4a; /* sidebar separators; decorative, no minimum contrast */
   --color-text: #fafaff;
   --color-text-secondary: #9aa2c2; /* captions, empty states */
-  /* The primary button is the only accent color of the theme; selection and
-     the other buttons stay neutral. Its text must keep a contrast of at least
-     4.5 on both the base and the hover color. */
-  --color-primary-button: #3654d6;
-  --color-primary-button-hover: #3f5fe0;
+  /* The primary button is filled but muted, in the tone of the theme; only
+     High Contrast makes it stand out. Its text must keep a contrast of at
+     least 4.5 on both the base and the hover color. */
+  --color-primary-button: #283152;
+  --color-primary-button-hover: #303a5e;
   --color-primary-button-text: #fafaff;
   /* The secondary button (e.g. Cancel) never has a background; hover only
      changes the text color. */
@@ -190,14 +190,14 @@
   --color-card: #ffffff;
   --color-sidebar: #eceef4;
   --color-row-hover: #e0e4ee; /* rows darken on hover and selection */
-  --color-row-selected: #d6dbea;
+  --color-row-selected: #cfd5e8;
   --color-border: #737c99;
   --color-separator: #d6dbe6;
   --color-text: #1b1f2e;
   --color-text-secondary: #5b6275;
-  --color-primary-button: #3654d6;
-  --color-primary-button-hover: #2f4bc4; /* darkens */
-  --color-primary-button-text: #ffffff;
+  --color-primary-button: #d3d9ec;
+  --color-primary-button-hover: #c5cde6; /* darkens */
+  --color-primary-button-text: #1b1f2e;
   --color-secondary-button-text: #4a5168;
   --color-secondary-button-text-hover: #1b1f2e;
   --color-danger-button: #fde8ec;
@@ -210,21 +210,20 @@
 }
 
 /* The Graphite theme (GRAPHITE in Rust): dark and neutral. Surface lightness
-   matches Dark Blue; the accent and the warnings are the same as in Dark
-   Blue. */
+   matches Dark Blue; the warnings are the same as in Dark Blue. */
 [data-theme="graphite"] {
   --color-window: #1a1a1d;
   --color-panel: #232327;
   --color-card: #2c2c31;
   --color-sidebar: #141416;
   --color-row-hover: #202024;
-  --color-row-selected: #2a2a2f;
+  --color-row-selected: #303036;
   --color-border: #76767e;
   --color-separator: #2c2c31;
   --color-text: #f4f4f5;
   --color-text-secondary: #a1a1aa;
-  --color-primary-button: #3654d6;
-  --color-primary-button-hover: #3f5fe0;
+  --color-primary-button: #34343a;
+  --color-primary-button-hover: #3d3d44;
   --color-primary-button-text: #fafaff;
   --color-secondary-button-text: #b4b4bc;
   --color-secondary-button-text-hover: #f4f4f5;
@@ -239,7 +238,8 @@
 
 /* The High Contrast theme (HIGH_CONTRAST in Rust). Minimum contrast ratios are
    7.0 for text and 4.5 for borders. Hover and selection differ in lightness.
-   The accent is darker than in the other themes because of the 7.0 minimum. */
+   The primary button is inverted (white with black text), so it stands out
+   without an accent color. */
 [data-theme="high-contrast"] {
   --color-window: #0d0d0d;
   --color-panel: #1c1c1c;
@@ -251,10 +251,10 @@
   --color-separator: #5a5a5a;
   --color-text: #ffffff;
   --color-text-secondary: #c4c4c4;
-  --color-primary-button: #1f3aa8;
-  --color-primary-button-hover: #2f4bc4;
-  --color-primary-button-text: #ffffff;
-  --color-secondary-button-text: #c4c4c4;
+  --color-primary-button: #ffffff;
+  --color-primary-button-hover: #d9d9d9; /* darkens */
+  --color-primary-button-text: #000000;
+  --color-secondary-button-text: #d8d8d8;
   --color-secondary-button-text-hover: #ffffff;
   --color-danger-button: #4a0f1a;
   --color-danger-button-hover: #5c1422;
