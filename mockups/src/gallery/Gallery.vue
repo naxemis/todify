@@ -147,6 +147,7 @@ onUnmounted(() => {
         </button>
       </div>
       <div class="group">
+        <div class="group-header">Other</div>
         <button
           type="button"
           class="item"
