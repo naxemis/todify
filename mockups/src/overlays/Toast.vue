@@ -14,8 +14,9 @@
   overlay layer, not to the toast.
   The box has a `--color-border` outline, like the Dropdown menu, so it stands
   out from the surface under it.
-  The width follows the widest line (title row or message), between
-  `--toast-min-width` and `--toast-max-width`; past the maximum the text wraps.
+  The width follows the widest line (title row or message), up to
+  `--toast-max-width`; past the maximum the text wraps. There is no minimum
+  width because Iced's `container` has only `max_width`.
   Edge cases: a long title and a long message wrap, including long paths
   without spaces; the "×" stays at the top right, level with the first line
   of the title.
@@ -57,7 +58,6 @@ const emit = defineEmits(['dismiss']);
   flex-direction: column;
   gap: var(--toast-gap);
   width: fit-content;
-  min-width: var(--toast-min-width);
   max-width: var(--toast-max-width);
   padding: var(--toast-padding);
   background: var(--color-panel);

@@ -1,0 +1,39 @@
+// Copyright (c) 2026 naxemis
+// AGPL 3.0
+
+//! Text styles: the text colors of the mockups other than the main one.
+//!
+//! There is no style for the main text. It inherits `text` from the containers
+//! that set it, `style::container::window` and `style::container::dialog`.
+//!
+//! A text has no status, so these functions take only the [`Palette`]:
+//! `.style(move |_theme| style::text::secondary(palette))`.
+//!
+//! These belong to the widget, not the style, and are not handled here: the
+//! size, the weight and the wrapping.
+
+use iced::widget::text;
+
+use super::Palette;
+
+/// Secondary text: captions, empty states ("No lists yet", "No cards"), board
+/// column names, card descriptions and the toast message.
+pub fn secondary(palette: Palette) -> text::Style {
+    text::Style {
+        color: Some(palette.text_secondary),
+    }
+}
+
+/// The warning title of a toast: `Toast.vue`.
+pub fn toast_title(palette: Palette) -> text::Style {
+    text::Style {
+        color: Some(palette.toast_title),
+    }
+}
+
+/// The read-only mode indicator in a screen header.
+pub fn read_only(palette: Palette) -> text::Style {
+    text::Style {
+        color: Some(palette.read_only),
+    }
+}

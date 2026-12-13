@@ -4,6 +4,13 @@
   box-sizing: border-box;
 }
 
+html {
+  /* The browser scrollbar stands in for Iced's `scrollable`. The scroller uses
+     `--color-border` on a transparent rail. The width stays at the default.
+     There is no separate hover color. */
+  scrollbar-color: var(--color-border) transparent;
+}
+
 body {
   margin: 0;
   background: var(--color-window);
