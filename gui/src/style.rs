@@ -26,6 +26,7 @@
 #![allow(dead_code)]
 
 pub mod button;
+pub mod container;
 
 use iced::{Color, Font, color, font::Weight};
 
