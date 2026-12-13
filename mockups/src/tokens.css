@@ -23,6 +23,27 @@
  * - Lengths: px only.
  * - Colors: #rrggbb or rgba(r, g, b, a).
  * - Line height: a unitless number.
+ *
+ * Scale
+ * New tokens pick their value from these sets; no one-off values.
+ * - Spacing (padding, gap, offset): 4, 8, 12, 16 or 24px. If none fits,
+ *   extend the set here on purpose (the next step is 32px) instead of giving
+ *   one token its own value.
+ * - The only exception is --button-padding-y: 6px. It makes a button about
+ *   30px tall (one line of body text at --line-height plus padding), a bit
+ *   less than --row-height. 7px would give 32px but is off the scale, and a
+ *   fixed button height would need separate content centering in Iced.
+ * - Component sizes (widths, row height, window frame) are not spacing, but
+ *   must be multiples of 4px. The exception is the 640x480 frame, which
+ *   follows window_size in gui/src/main.rs.
+ * - Corner radius: 4, 6, 8 or 10px, growing with the size of the element:
+ *   row 4 < button, field, card 6 < board column 8 < dialog and toast 10.
+ *   A nested element has a smaller radius than its parent.
+ * - Text: size 12, 14, 16 or 20px; weight 400 or 600 only. --line-height 1.3
+ *   is the default relative line height in Iced.
+ * - The --gallery-* tokens are not bound by these rules. They use the same
+ *   sets where possible, but their sizes (e.g. gallery column widths) may be
+ *   any multiple of 4px.
  */
 
 @font-face {
@@ -45,7 +66,7 @@
   --sidebar-width: 180px;
   --sidebar-padding: 8px; /* inside the sidebar */
   --sidebar-item-gap: 4px; /* between lists in the sidebar */
-  --screen-header-gap: 12px; /* between a screen header and its content */
+  --screen-header-gap: 16px; /* between a screen header and its content */
   --screen-header-item-gap: 8px; /* between the items of a screen header row */
   --empty-state-gap: 12px; /* between the lines and the button of a screen's centered block, e.g. the Home hint */
   --settings-section-gap: 16px; /* between the sections of the Settings screen */
@@ -60,7 +81,7 @@
   --row-padding-x: 12px; /* sidebar and table rows */
   --row-height: 32px; /* content is centered vertically, so no vertical padding */
   --button-padding-x: 12px;
-  --button-padding-y: 6px;
+  --button-padding-y: 6px; /* the only off-scale spacing, see "Scale" above */
   --button-gap: 8px; /* between buttons in a row */
   --dropdown-width: 200px; /* width of the dropdown field and its menu */
   --dropdown-handle-gap: 8px; /* between the dropdown value and its arrow */
@@ -87,7 +108,15 @@
   --gallery-item-radius: 4px; /* scene list item */
   --gallery-section-gap: 24px; /* between the sections of the token preview page */
   --gallery-section-header-gap: 8px; /* between a token section header and its content */
+  --gallery-swatch-size: 32px; /* side of a color swatch square */
+  --gallery-swatch-gap: 8px; /* between a swatch, its token name and its value */
+  --gallery-swatch-row-gap: 4px; /* between swatch list rows */
+  --gallery-contrast-sample-width: 48px; /* width of a contrast sample */
+  --gallery-contrast-label-width: 360px; /* pair description; fixed, so the ratios form a column */
+  --gallery-all-scenes-gap: 24px; /* between the scene blocks of the "All scenes" view */
+  --gallery-all-scenes-label-gap: 8px; /* between a scene label and its frame */
 
+  /* Radii grow with element size; a nested element's radius is smaller than its parent's. */
   /* Corner radius (theme-independent) */
   --button-radius: 6px;
   --dropdown-radius: 6px; /* dropdown field and menu */
@@ -118,19 +147,24 @@
   --font-size-dialog-title: 16px;
   --font-size-screen-title: 20px;
 
-  /* Colors: the default theme, dark-blue (DARK_BLUE in Rust). Every other
-     theme gets its own [data-theme="<id>"] block later, with these same
-     --color-* names; until then it inherits these values. The gallery sets
-     data-theme on <html> (see gallery/Gallery.vue). */
+  /* Colors: :root is the default theme, dark-blue (DARK_BLUE in Rust). Every
+     other theme has its own [data-theme="<id>"] block below, with the full set
+     of these same --color-* names. A token missing from a block silently
+     inherits the Dark Blue value, so every block must be complete. The gallery
+     sets data-theme on <html> (see gallery/Gallery.vue). */
   --color-window: #121829;
   --color-panel: #1c2440; /* dialog, toast, table */
   --color-card: #252e4d; /* card tile on a board column */
   --color-sidebar: #0e1322;
   --color-row-hover: #1a2135;
-  --color-row-selected: #222b45; /* selected list */
-  --color-border: #262f4a; /* sidebar separators */
+  --color-row-selected: #28324f; /* selected list */
+  --color-border: #6a7499; /* element boundaries (Dropdown field and menu, dialog, toast); contrast at least 3.0 on panel and window */
+  --color-separator: #262f4a; /* sidebar separators; decorative, no minimum contrast */
   --color-text: #fafaff;
   --color-text-secondary: #9aa2c2; /* captions, empty states */
+  /* The primary button is filled but muted, in the tone of the theme; only
+     High Contrast makes it stand out. Its text must keep a contrast of at
+     least 4.5 on both the base and the hover color. */
   --color-primary-button: #283152;
   --color-primary-button-hover: #303a5e;
   --color-primary-button-text: #fafaff;
@@ -145,4 +179,88 @@
   --color-read-only: #e8cf96; /* read-only mode indicator in a screen header */
   --color-backdrop: rgba(0, 0, 0, 0.5); /* dims the screen under a dialog */
   --color-shadow: rgba(0, 0, 0, 0.4); /* dialog and toast shadow */
+}
+
+/* The Light theme (LIGHT in Rust). Surfaces: cards are the lightest, board
+   columns are darker than the window. The primary button darkens on hover
+   instead of lightening. */
+[data-theme="light"] {
+  --color-window: #f6f7fb;
+  --color-panel: #e6e9f1; /* darker than the window, not lighter */
+  --color-card: #ffffff;
+  --color-sidebar: #eceef4;
+  --color-row-hover: #e0e4ee; /* rows darken on hover and selection */
+  --color-row-selected: #cfd5e8;
+  --color-border: #737c99;
+  --color-separator: #d6dbe6;
+  --color-text: #1b1f2e;
+  --color-text-secondary: #5b6275;
+  --color-primary-button: #d3d9ec;
+  --color-primary-button-hover: #c5cde6; /* darkens */
+  --color-primary-button-text: #1b1f2e;
+  --color-secondary-button-text: #4a5168;
+  --color-secondary-button-text-hover: #1b1f2e;
+  --color-danger-button: #fde8ec;
+  --color-danger-button-hover: #fbd5dd; /* darkens */
+  --color-danger-button-text: #b4233c;
+  --color-toast-title: #8a5a00;
+  --color-read-only: #8a5a00;
+  --color-backdrop: rgba(15, 20, 35, 0.35);
+  --color-shadow: rgba(15, 20, 35, 0.16);
+}
+
+/* The Graphite theme (GRAPHITE in Rust): dark and neutral. Surface lightness
+   matches Dark Blue; the warnings are the same as in Dark Blue. */
+[data-theme="graphite"] {
+  --color-window: #1a1a1d;
+  --color-panel: #232327;
+  --color-card: #2c2c31;
+  --color-sidebar: #141416;
+  --color-row-hover: #202024;
+  --color-row-selected: #303036;
+  --color-border: #76767e;
+  --color-separator: #2c2c31;
+  --color-text: #f4f4f5;
+  --color-text-secondary: #a1a1aa;
+  --color-primary-button: #34343a;
+  --color-primary-button-hover: #3d3d44;
+  --color-primary-button-text: #fafaff;
+  --color-secondary-button-text: #b4b4bc;
+  --color-secondary-button-text-hover: #f4f4f5;
+  --color-danger-button: #3b2226; /* neutral dark red, not purplish */
+  --color-danger-button-hover: #482a2f;
+  --color-danger-button-text: #f2909c;
+  --color-toast-title: #e8cf96;
+  --color-read-only: #e8cf96;
+  --color-backdrop: rgba(0, 0, 0, 0.55); /* stronger: the window is closer to black */
+  --color-shadow: rgba(0, 0, 0, 0.45); /* stronger, like the backdrop */
+}
+
+/* The High Contrast theme (HIGH_CONTRAST in Rust). Minimum contrast ratios are
+   7.0 for text and 4.5 for borders. Hover and selection differ in lightness.
+   The primary button is inverted (white with black text), so it stands out
+   without an accent color. */
+[data-theme="high-contrast"] {
+  --color-window: #0d0d0d;
+  --color-panel: #1c1c1c;
+  --color-card: #2e2e2e;
+  --color-sidebar: #000000;
+  --color-row-hover: #262626;
+  --color-row-selected: #404040;
+  --color-border: #a0a0a0;
+  --color-separator: #5a5a5a;
+  --color-text: #ffffff;
+  --color-text-secondary: #c4c4c4;
+  --color-primary-button: #ffffff;
+  --color-primary-button-hover: #d9d9d9; /* darkens */
+  --color-primary-button-text: #000000;
+  --color-secondary-button-text: #d8d8d8;
+  --color-secondary-button-text-hover: #ffffff;
+  --color-danger-button: #4a0f1a;
+  --color-danger-button-hover: #5c1422;
+  --color-danger-button-text: #ffb3bf;
+  --color-toast-title: #ffd166;
+  --color-read-only: #ffd166;
+  --color-backdrop: rgba(0, 0, 0, 0.7);
+  --color-shadow: rgba(0, 0, 0, 0.6);
 }
