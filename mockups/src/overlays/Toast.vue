@@ -2,6 +2,8 @@
   Toast: a short warning that does not need a decision, for example that the
   lists were recovered from a backup. A column: a first row with the title and
   a "×" button, and the message below it. There is no icon.
+  The title has the warning color (`--color-toast-title`) and the message has
+  the secondary text color.
   Receives `title` and `message` (both required). Holds no state of its own.
   Emits `dismiss`, without a parameter, when the "×" button is clicked; the
   parent decides what happens next. In the GUI the toast also disappears by
@@ -10,6 +12,8 @@
   toast.
   The toast draws only its own box: the position on the screen belongs to the
   overlay layer, not to the toast.
+  The box has a `--color-border` outline, like the Dropdown menu, so it stands
+  out from the surface under it.
   The width follows the widest line (title row or message), between
   `--toast-min-width` and `--toast-max-width`; past the maximum the text wraps.
   Edge cases: a long title and a long message wrap, including long paths
@@ -57,6 +61,7 @@ const emit = defineEmits(['dismiss']);
   max-width: var(--toast-max-width);
   padding: var(--toast-padding);
   background: var(--color-panel);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--toast-radius);
   box-shadow: 0 var(--overlay-shadow-offset-y) var(--overlay-shadow-blur) var(--color-shadow);
 }
@@ -77,7 +82,7 @@ const emit = defineEmits(['dismiss']);
   min-width: 0;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-text);
+  color: var(--color-toast-title);
   overflow-wrap: anywhere;
 }
 

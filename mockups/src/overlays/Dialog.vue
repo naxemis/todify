@@ -13,6 +13,8 @@
   destructive choice at the far right edge.
   The frame draws only its own box: the backdrop and the position on the
   screen belong to the overlay layer, not to the frame.
+  The box has a `--color-border` outline, like the Dropdown menu, so it stands
+  out from the surface under it.
   Counterpart in the GUI: gui/src/overlays/dialog.rs.
 -->
 
@@ -61,6 +63,7 @@ const emit = defineEmits(['choose']);
   width: var(--dialog-width);
   padding: var(--dialog-padding);
   background: var(--color-panel);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--dialog-radius);
   box-shadow: 0 var(--overlay-shadow-offset-y) var(--overlay-shadow-blur) var(--color-shadow);
 }

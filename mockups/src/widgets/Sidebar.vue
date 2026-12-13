@@ -87,7 +87,7 @@ const emit = defineEmits(['select', 'delete', 'home', 'settings']);
 .separator {
   flex-shrink: 0;
   height: var(--border-width);
-  background: var(--color-border);
+  background: var(--color-separator);
 }
 
 .empty {

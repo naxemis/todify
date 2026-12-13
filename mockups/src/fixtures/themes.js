@@ -1,7 +1,7 @@
 /**
- * The themes offered in the Settings screen. For now only one real theme
- * exists (the current colors from `tokens.css`); the rest are placeholders
- * that stand in for themes added later.
+ * The themes offered in the Settings screen. Dark Blue is the default (the
+ * `:root` colors in `tokens.css`); every other theme has its own
+ * `[data-theme="<id>"]` block there.
  */
 
 /**
@@ -11,7 +11,7 @@
  */
 export const themes = Object.freeze([
   { id: 'dark-blue', label: 'Dark Blue' },
-  { id: 'placeholder-1', label: 'Placeholder 1' },
-  { id: 'placeholder-2', label: 'Placeholder 2' },
-  { id: 'placeholder-3', label: 'Placeholder 3' },
+  { id: 'light', label: 'Light' },
+  { id: 'graphite', label: 'Graphite' },
+  { id: 'high-contrast', label: 'High Contrast' },
 ]);
