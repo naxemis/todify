@@ -149,9 +149,9 @@
 
   /* Colors: the default theme, dark-blue (DARK_BLUE in Rust). Every other
      theme gets its own [data-theme="<id>"] block, with these same --color-*
-     names. Light has one below; the remaining placeholders inherit these
-     values until they get theirs. The gallery sets data-theme on <html> (see
-     gallery/Gallery.vue). */
+     names. Light and Graphite have theirs below; the remaining placeholder
+     inherits these values until it gets its own. The gallery sets data-theme
+     on <html> (see gallery/Gallery.vue). */
   --color-window: #121829;
   --color-panel: #1c2440; /* dialog, toast, table */
   --color-card: #252e4d; /* card tile on a board column */
@@ -207,4 +207,32 @@
   --color-read-only: #8a5a00;
   --color-backdrop: rgba(15, 20, 35, 0.35);
   --color-shadow: rgba(15, 20, 35, 0.16);
+}
+
+/* The Graphite theme (GRAPHITE in Rust): dark and neutral. Surface lightness
+   matches Dark Blue; the accent and the warnings are the same as in Dark
+   Blue. */
+[data-theme="graphite"] {
+  --color-window: #1a1a1d;
+  --color-panel: #232327;
+  --color-card: #2c2c31;
+  --color-sidebar: #141416;
+  --color-row-hover: #202024;
+  --color-row-selected: #2a2a2f;
+  --color-border: #76767e;
+  --color-separator: #2c2c31;
+  --color-text: #f4f4f5;
+  --color-text-secondary: #a1a1aa;
+  --color-primary-button: #3654d6;
+  --color-primary-button-hover: #3f5fe0;
+  --color-primary-button-text: #fafaff;
+  --color-secondary-button-text: #b4b4bc;
+  --color-secondary-button-text-hover: #f4f4f5;
+  --color-danger-button: #3b2226; /* neutral dark red, not purplish */
+  --color-danger-button-hover: #482a2f;
+  --color-danger-button-text: #f2909c;
+  --color-toast-title: #e8cf96;
+  --color-read-only: #e8cf96;
+  --color-backdrop: rgba(0, 0, 0, 0.55); /* stronger: the window is closer to black */
+  --color-shadow: rgba(0, 0, 0, 0.45); /* stronger, like the backdrop */
 }
