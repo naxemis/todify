@@ -48,6 +48,11 @@ pub mod widgets;
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title("Todify")
+        // Fonts from mockups/public/fonts, the mockups' --font-family.
+        // Both weights are registered because Iced falls back silently.
+        .font(include_bytes!("../assets/fonts/Inter-Regular.ttf"))
+        .font(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"))
+        .default_font(iced::Font::with_name("Inter"))
         .window_size((640, 480))
         .run()
 }
