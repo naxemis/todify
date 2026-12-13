@@ -12,6 +12,8 @@
   toast.
   The toast draws only its own box: the position on the screen belongs to the
   overlay layer, not to the toast.
+  The box has a `--color-border` outline, like the Dropdown menu, so it stands
+  out from the surface under it.
   The width follows the widest line (title row or message), between
   `--toast-min-width` and `--toast-max-width`; past the maximum the text wraps.
   Edge cases: a long title and a long message wrap, including long paths
@@ -59,6 +61,7 @@ const emit = defineEmits(['dismiss']);
   max-width: var(--toast-max-width);
   padding: var(--toast-padding);
   background: var(--color-panel);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--toast-radius);
   box-shadow: 0 var(--overlay-shadow-offset-y) var(--overlay-shadow-blur) var(--color-shadow);
 }
