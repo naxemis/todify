@@ -3,6 +3,12 @@
  * Components contain no literals; they only reference these variables.
  * The mockups are the visual reference for the Iced GUI (gui/).
  *
+ * What the mockups may use
+ * - Only what Iced can reproduce: background, border (width, radius, color),
+ *   container shadow, padding, spacing, row/column layout, one font family,
+ *   text sizes.
+ * - No animations, transitions, CSS grid or blur. Hover changes only a color.
+ *
  * Naming
  * - A token name says what it applies to, e.g. --button-padding-x,
  *   --dialog-radius, --color-row-selected.
