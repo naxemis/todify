@@ -23,11 +23,11 @@
 //! - the toast position: `TOAST_OFFSET`;
 //! - `opaque` on the dialog layer, so the backdrop takes every click.
 
-use iced::{Background, Border, Shadow, Vector, widget::container};
+use iced::{Background, Border, widget::container};
 
 use super::{
-    BOARD_COLUMN_RADIUS, BORDER_WIDTH, CARD_RADIUS, DIALOG_RADIUS, OVERLAY_SHADOW_BLUR,
-    OVERLAY_SHADOW_OFFSET_Y, Palette, TOAST_RADIUS,
+    BOARD_COLUMN_RADIUS, BORDER_WIDTH, CARD_RADIUS, DIALOG_RADIUS, Palette, TOAST_RADIUS,
+    overlay_shadow,
 };
 
 /// The window itself: `.frame` in `SceneFrame.vue` and `body` in `style.css`.
@@ -114,14 +114,5 @@ fn outlined_box(palette: Palette, radius: f32) -> container::Style {
             radius: radius.into(),
         },
         ..Default::default()
-    }
-}
-
-/// The shadow under [`dialog`] and [`toast`]. It falls straight down.
-fn overlay_shadow(palette: Palette) -> Shadow {
-    Shadow {
-        color: palette.shadow,
-        offset: Vector::new(0.0, OVERLAY_SHADOW_OFFSET_Y),
-        blur_radius: OVERLAY_SHADOW_BLUR,
     }
 }

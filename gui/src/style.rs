@@ -27,9 +27,10 @@
 
 pub mod button;
 pub mod container;
+pub mod dropdown;
 pub mod sidebar;
 
-use iced::{Color, Font, color, font::Weight};
+use iced::{Color, Font, Shadow, Vector, color, font::Weight};
 
 // Spacing and sizes (theme-independent)
 
@@ -363,6 +364,19 @@ impl ThemeId {
 impl std::fmt::Display for ThemeId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.label())
+    }
+}
+
+// Shared by the submodules
+
+/// The shadow of an overlay. It falls straight down.
+///
+/// Used by `container::dialog`, `container::toast` and `dropdown::menu`.
+pub(crate) fn overlay_shadow(palette: Palette) -> Shadow {
+    Shadow {
+        color: palette.shadow,
+        offset: Vector::new(0.0, OVERLAY_SHADOW_OFFSET_Y),
+        blur_radius: OVERLAY_SHADOW_BLUR,
     }
 }
 
