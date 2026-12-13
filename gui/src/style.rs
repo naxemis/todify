@@ -27,6 +27,7 @@
 
 pub mod button;
 pub mod container;
+pub mod sidebar;
 
 use iced::{Color, Font, color, font::Weight};
 
