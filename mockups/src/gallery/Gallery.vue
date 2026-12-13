@@ -1,8 +1,11 @@
 <!--
-  Scene gallery: a list of scenes on the left and the frame with the selected
-  scene on the right. The left column is a column of groups; for now it has two,
-  each with a header: "Theme" (one button per theme) above "Scenes" (the scene
-  list). The "Tokens" entry will be added later.
+  Scene gallery: a list of entries on the left and the selected one on the
+  right: the frame with a scene, or the token preview. The left column is a
+  column of groups: "Theme" (a header and one button per theme), "Tokens" (a
+  single entry, no header), and "Scenes" (a header and the scene list).
+  "Tokens" shows `TokenPreview` in place of the frame and gets the theme id, so
+  it can read the values again after a theme change. Its id, 'tokens', is
+  reserved: a scene with that id is reported with `console.error` at startup.
   Themes come from `themes` in `../fixtures/index.js` (`fixtures/themes.js`);
   the first one, 'dark-blue', is the default. The selected theme id is the second
   piece of state, `themeId`. It is not kept in the hash or in localStorage, so
@@ -16,18 +19,19 @@
   not the colors of the gallery, and is unrelated to this switch.
   The theme buttons are native buttons like the scene items, not the Dropdown
   or Button widgets: the gallery chrome is not part of the app.
-  The first piece of state is `selectedId`, the id of the selected scene. The
-  record of the scene is never kept in the state: it is computed from the id by
-  a lookup in `scenes`, because the records are frozen (see `./scenes.js`).
-  The selected scene comes from the URL hash (for example `#list-delete-confirm`),
-  which is read synchronously during setup, so the first scene never flashes
-  before the right one. Data flows one way: a click on a list item only sets
+  The first piece of state is `selectedId`, the id of the selected entry: a
+  scene id or 'tokens'. The record of a scene is never kept in the state: it is
+  computed from the id by a lookup in `scenes`, because the records are frozen
+  (see `./scenes.js`).
+  The selected entry comes from the URL hash (for example `#list-delete-confirm`
+  or `#tokens`), which is read synchronously during setup, so the first scene
+  never flashes before the right one. Data flows one way: a click on a list item only sets
   `location.hash`, the `hashchange` listener is the only place that changes the
   id after startup, and the id changes the view. So Back/Forward and a typed
   address behave exactly like a click. A missing or unknown hash selects the
   first scene and rewrites the hash with `history.replaceState`, which creates
   no history entry (so Back does not return to the bad hash) and fires no
-  `hashchange`, and so the address always shows the selected scene.
+  `hashchange`, and so the address always shows the selected entry.
   After the start the left column is scrolled so the selected item is visible.
   `idFromHash` is the one place that decides which hashes are valid.
   The left column has a fixed width and scrolls vertically when the scenes do
@@ -35,7 +39,7 @@
   are clipped without an ellipsis, like list names in the Sidebar widget. The
   frame never shrinks when the window is narrow.
   Edge case: no scenes shows "No scenes" instead of the frame and leaves the
-  hash and the history untouched.
+  hash and the history untouched; "Tokens" still works.
   This is a preview tool for the browser only, it has no counterpart in Iced.
 -->
 
@@ -44,14 +48,22 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { themes } from '../fixtures/index.js';
 import SceneFrame from './SceneFrame.vue';
 import { scenes } from './scenes.js';
+import TokenPreview from './TokenPreview.vue';
+
+// Reserved id of the "Tokens" entry; no scene may use it.
+const TOKENS_ID = 'tokens';
+
+if (scenes.some((scene) => scene.id === TOKENS_ID)) {
+  console.error(`Scene id "${TOKENS_ID}" is reserved for the token preview`);
+}
 
 /**
  * Turns hash text into a valid id: drops the leading "#" and returns the id if
- * a scene with it exists, otherwise null. The "tokens" entry will be added here.
+ * it is the "Tokens" entry or a scene with it exists, otherwise null.
  */
 function idFromHash(hash) {
   const id = hash.replace(/^#/, '');
-  return scenes.some((scene) => scene.id === id) ? id : null;
+  return id === TOKENS_ID || scenes.some((scene) => scene.id === id) ? id : null;
 }
 
 /**
@@ -82,7 +94,7 @@ watch(themeId, (id) => {
   document.documentElement.dataset.theme = id;
 });
 
-const group = ref(null);
+const column = ref(null);
 
 // A click only changes the hash; the `hashchange` listener updates the state.
 function select(id) {
@@ -95,7 +107,10 @@ function onHashChange() {
 
 onMounted(() => {
   window.addEventListener('hashchange', onHashChange);
-  group.value?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  // By id, because the selected theme button has `aria-current` too.
+  column.value
+    ?.querySelector(`[data-id="${selectedId.value}"]`)
+    ?.scrollIntoView({ block: 'nearest' });
 });
 
 onUnmounted(() => {
@@ -106,7 +121,7 @@ onUnmounted(() => {
 
 <template>
   <div class="gallery">
-    <div class="column">
+    <div ref="column" class="column">
       <div class="group">
         <div class="group-header">Theme</div>
         <button
@@ -121,11 +136,24 @@ onUnmounted(() => {
           {{ theme.label }}
         </button>
       </div>
-      <div ref="group" class="group">
+      <div class="group">
+        <button
+          type="button"
+          class="item"
+          :class="{ selected: selectedId === TOKENS_ID }"
+          :aria-current="selectedId === TOKENS_ID ? 'true' : undefined"
+          :data-id="TOKENS_ID"
+          @click="select(TOKENS_ID)"
+        >
+          Tokens
+        </button>
+      </div>
+      <div class="group">
         <div class="group-header">Scenes</div>
         <button
           v-for="scene in scenes"
           :key="scene.id"
+          :data-id="scene.id"
           type="button"
           class="item"
           :class="{ selected: scene.id === selectedId }"
@@ -137,7 +165,8 @@ onUnmounted(() => {
       </div>
     </div>
     <div class="preview">
-      <SceneFrame v-if="selectedScene" :scene="selectedScene" />
+      <TokenPreview v-if="selectedId === TOKENS_ID" :theme-id="themeId" />
+      <SceneFrame v-else-if="selectedScene" :scene="selectedScene" />
       <div v-else class="empty">No scenes</div>
     </div>
   </div>
@@ -206,7 +235,7 @@ onUnmounted(() => {
   background: var(--color-row-selected);
 }
 
-/* The frame has a fixed size; the preview must not shrink below it. */
+/* Never shrinks: the frame has a fixed size. The token preview may be taller; the page scrolls. */
 .preview {
   flex: none;
 }
