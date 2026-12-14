@@ -19,18 +19,25 @@ The color palettes and how each part should look and behave were specified by th
 
 ### Minimal Viable Product
 
-- [x] Creating, deleting, and renaming lists
-- [x] Creating, removing, and renaming columns (e.g. backlog, in progress, etc.)
-- [x] Creating, deleting, and renaming cards in lists
-- [x] Moving cards between columns
-- [x] Saving and loading lists from JSON file
+- [x] Create, delete, and rename lists
+- [x] Create, remove, and rename columns (e.g. backlog, in progress, etc.)
+- [x] Create, delete, and rename cards in lists
+- [x] Move cards between columns
+- [x] Save and load lists from JSON file
 - [ ] GUI using Iced
 
 ### Full Release
 
-- [ ] Importing and exporting lists to and from the user's desktop
-- [ ] Adding, deleting, and renaming card properties (e.g. deadline date, priority, etc.)
-- [ ] Sorting cards by their properties
+- [ ] Import and export lists to and from the user's desktop
+- [ ] Add, delete, and rename card properties (e.g. deadline date, priority, etc.)
+- [ ] Sort cards by their properties
+- [ ] Welcome screen
+- [ ] Settings screen and user preferences
+- [ ] Read-only mode and working with a corrupt lists file
+- [ ] Autosave after a period of inactivity
+- [ ] Single-instance lock
+- [ ] Warnings shown as toasts
+- [ ] Localized error messages
 
 ## Requirements
 
