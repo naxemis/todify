@@ -29,6 +29,34 @@ candidates go from `dev` to `rc/<version>/rc-<number>` branches (for example
 - Do not repeat what was already said in the conversation or what the author
   evidently knows.
 
+## GUI views
+
+On `feat/gui-*` branches the author writes the logic and you write the views. This
+overrides the no-edit, pseudocode-only and no-commands rules, within these limits:
+
+- Start when the author asks for the views of the current branch.
+- Edit only `gui/src/screens/`, `gui/src/widgets/`, `gui/src/overlays/` and, when a
+  style is missing, `gui/src/style.rs` and `gui/src/style/`. In any other file, propose.
+- You may run `bash .scripts/check.rust.sh`. Do not commit.
+
+Sources, in this order:
+
+1. The branch's `todo` comments in `gui/src/main.rs` set the scope. Do not build more.
+2. `Message` and the state in `gui/src/app.rs` are the contract. If something is
+   missing, ask for it; do not add it.
+3. The Vue counterpart in `mockups/src/` defines layout, texts and behavior; its header
+   comment lists the edge cases, and `mockups/src/gallery/scenes.js` lists the states.
+4. `gui/src/style.rs` and `gui/src/style/` hold every size, color and style function.
+
+Rules for views:
+
+- A view borrows data and returns an `Element`. It holds no state, changes nothing and
+  makes no decisions; it only emits messages.
+- No literal sizes or colors. A new value goes into `mockups/src/tokens.css` first, so
+  propose it and wait for the author.
+- If the mockup does not cover something or Iced cannot reproduce it, ask.
+- When done, say how to call the view from `app.rs` and explain the non-obvious Rust.
+
 ## Requests
 
 Every request has a mode and a subject. The mode shapes the answer; the subject limits
