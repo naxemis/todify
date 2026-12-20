@@ -93,7 +93,12 @@ impl ColumnManager {
         matching_columns
     }
 
-    // todo(core/column_manager): Add a method that returns all columns sorted by place (the map is sorted by ID). Test the order after moving a column. (#2)
+    /// Returns all columns, ordered by place.
+    pub(crate) fn get_all(&self) -> Vec<&Column> {
+        let mut columns: Vec<&Column> = self.columns.values().collect();
+        columns.sort_by_key(|column| column.get_place());
+        columns
+    }
 
     /// Renames the column with the given ID.
     ///
@@ -219,6 +224,30 @@ mod tests {
         let manager = ColumnManager::new();
 
         assert!(manager.get_by_name("A").is_empty());
+    }
+
+    #[test]
+    fn get_all_empty() {
+        let manager = ColumnManager::new();
+
+        assert!(manager.get_all().is_empty());
+    }
+
+    #[test]
+    fn get_all_after_moving_column() {
+        let mut manager = ColumnManager::new();
+        let id_a = manager.add("A").unwrap();
+        let id_b = manager.add("B").unwrap();
+        let id_c = manager.add("C").unwrap();
+        manager.move_to(id_c, 0).unwrap();
+
+        let result: Vec<u8> = manager
+            .get_all()
+            .iter()
+            .map(|column| column.get_id())
+            .collect();
+
+        assert_eq!(result, vec![id_c, id_a, id_b]);
     }
 
     #[test]
