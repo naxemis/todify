@@ -110,6 +110,8 @@ impl CardManager {
         matching_cards
     }
 
+    // todo(core/card_manager): Add a method that returns all cards sorted by place (the map is sorted by ID). Test the order after moving a card. (#3)
+
     pub(crate) fn rename(&mut self, id: u16, new_name: &str) -> Result<(), CardError> {
         let name = new_name.trim();
         if name.is_empty() {

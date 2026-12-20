@@ -14,6 +14,9 @@ use todify_core::managers::list_manager::ListManager;
 pub enum Message {
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
     StartupSnapshotSaved(Result<(), Arc<StorageError>>),
+    // todo(app/message): Add navigation messages: HomeOpened, SettingsOpened, ListSelected (list ID). (#10)
+    // todo(app/message): Add form messages: CreateListRequested, RenameListRequested (list ID), ListNameChanged (text), ListFormSubmitted, ListFormCancelled. (#11)
+    // todo(app/message): Add menu messages: CursorMoved (point), ListMenuOpened (list ID), ListMenuClosed. (#12)
 }
 
 #[allow(dead_code)]
@@ -35,6 +38,9 @@ enum Error {
     ListsLoadFailed(Arc<StorageError>),
 }
 
+// todo(app/form): Add a type for the list form: its mode (create, or rename with a list ID) and the typed name. The home screen reads it, so the fields must be visible outside this file. (#6)
+// todo(app/menu): Add a type for the open list menu: the list ID and the point where it was opened. (#7)
+
 #[allow(dead_code)]
 pub struct App {
     local_storage: Arc<LocalStorage>,
@@ -42,6 +48,7 @@ pub struct App {
     lists: Option<ListManager>,
     warnings: Vec<Warning>,
     current_error: Option<Error>,
+    // todo(app): Add fields for the selected list ID, theme, list form, cursor position and open list menu. The selected list, form and menu are optional. (#8)
 }
 
 impl App {
@@ -61,12 +68,23 @@ impl App {
                 lists: None,
                 warnings: Vec::new(),
                 current_error: None,
+                // todo(app): Set the initial values: default theme, cursor at the origin, the rest empty. (#9)
             },
             load_lists_task,
         )
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // todo(app/update): HomeOpened shows Home and clears the selected list and the form. (#13)
+        // todo(app/update): SettingsOpened shows Settings and closes the form. (#14)
+        // todo(app/update): ListSelected stores the list ID, shows List and closes the form. (#15)
+        // todo(app/update): CursorMoved stores the point. (#16)
+        // todo(app/update): ListMenuOpened opens the menu at a copy of the cursor position, so it does not follow the cursor. ListMenuClosed closes it. (#17)
+        // todo(app/update): CreateListRequested shows Home with an empty form. (#18)
+        // todo(app/update): RenameListRequested closes the menu and shows Home with the current list name in the form. If the list does not exist, only close the menu. (#19)
+        // todo(app/update): ListNameChanged replaces the name in the form. ListFormCancelled closes the form. (#20)
+        // todo(app/update): ListFormSubmitted adds or renames a list. Close the form on success and keep it open on an error. Do nothing without lists or a form. (#21)
+        // todo(app/update): Once the views exist, focus the name field after CreateListRequested and RenameListRequested. (#25)
         match message {
             Message::ListsLoaded(Ok(load_outcome)) => match load_outcome {
                 LoadOutcome::Loaded(manager) => {
@@ -102,6 +120,9 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        // todo(app/view): Once the views exist, show the view of the current screen. List shows the sidebar layout with empty content, Welcome keeps the text. (#22)
+        // todo(app/view): Wrap everything in a full-size container with style::container::window. While lists are None, show only this container. (#23)
+        // todo(app/view): Stack the open menu with a Rename item on top of the screen, and emit CursorMoved from a mouse_area around the whole window. (#24)
         iced::widget::text("todify").into()
     }
 

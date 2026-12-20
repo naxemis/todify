@@ -79,6 +79,8 @@ impl ListManager {
         matching_lists
     }
 
+    // todo(core/list_manager): Add a public method that returns all lists, ordered by ID. Test an empty manager and the order after removing a middle list. (#1)
+
     /// Renames the list with the given ID.
     ///
     /// Leading and trailing whitespace is removed from `new_name`.

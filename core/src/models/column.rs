@@ -103,6 +103,8 @@ impl Column {
         self.card_manager.get_by_name(name)
     }
 
+    // todo(core/column): Add a public method that returns all cards from the card manager. (#5)
+
     /// Renames a card.
     ///
     /// Leading and trailing whitespace is removed from `name`.

@@ -93,6 +93,8 @@ impl ColumnManager {
         matching_columns
     }
 
+    // todo(core/column_manager): Add a method that returns all columns sorted by place (the map is sorted by ID). Test the order after moving a column. (#2)
+
     /// Renames the column with the given ID.
     ///
     /// Leading and trailing whitespace is removed from `new_name`.

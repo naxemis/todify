@@ -81,6 +81,8 @@ impl List {
         self.column_manager.get_by_name(name)
     }
 
+    // todo(core/list): Add a public method that returns all columns from the column manager. (#4)
+
     /// Renames the column with the given ID.
     ///
     /// Leading and trailing whitespace is removed from `new_name`.
