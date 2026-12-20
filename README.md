@@ -8,12 +8,20 @@ Project is under development. Code from old repository has been rebuilt.
 
 ## Authorship
 
-The application logic (`core/` and the application code in `gui/`) is written by the author.
+This project was built with the help of an AI assistant, [Claude Code](https://claude.com/claude-code). It wrote the visual layer; the author wrote everything that makes the application work.
 
-The color palettes and how each part should look and behave were specified by the author. [Claude Code](https://claude.com/claude-code) implemented them from those specifications, with the author's review:
+**Written by the author:**
 
-- `mockups/`: the Vue design mockups, including the design tokens, themes and components;
-- `gui/src/style/`: the translation of the mockup tokens into Iced constants and style functions.
+- the core library: lists, columns, cards and saving to disk (`core/`);
+- the application logic: state, messages, and when data is loaded and saved (`gui/src/app.rs`).
+
+**Written by Claude Code**, from the author's specifications and with the author's review:
+
+- the design mockups in Vue (`mockups/`);
+- the colors, fonts and widget styles in Iced (`gui/src/style/`);
+- the screens, widgets and dialogs in Iced (`gui/src/screens/`, `gui/src/widgets/`, `gui/src/overlays/`).
+
+The author chose the color palettes and decided how each part should look and behave.
 
 ## Features
 
