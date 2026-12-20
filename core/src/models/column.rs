@@ -103,7 +103,10 @@ impl Column {
         self.card_manager.get_by_name(name)
     }
 
-    // todo(core/column): Add a public method that returns all cards from the card manager. (#5)
+    /// Returns all cards, ordered by place.
+    pub fn get_all_cards(&self) -> Vec<&Card> {
+        self.card_manager.get_all()
+    }
 
     /// Renames a card.
     ///
@@ -136,6 +139,17 @@ mod test {
         column.rename("B");
 
         assert_eq!(column.get_name(), "B");
+    }
+
+    #[test]
+    fn get_all_cards() {
+        let mut column = Column::new(0, String::from("A"), 0);
+        let card_id = column.add_card("B").unwrap();
+
+        let result = column.get_all_cards();
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].get_id(), card_id);
     }
 
     #[test]

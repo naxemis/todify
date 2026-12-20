@@ -110,7 +110,12 @@ impl CardManager {
         matching_cards
     }
 
-    // todo(core/card_manager): Add a method that returns all cards sorted by place (the map is sorted by ID). Test the order after moving a card. (#3)
+    /// Returns all cards, ordered by place.
+    pub(crate) fn get_all(&self) -> Vec<&Card> {
+        let mut cards: Vec<&Card> = self.cards.values().collect();
+        cards.sort_by_key(|card| card.get_place());
+        cards
+    }
 
     pub(crate) fn rename(&mut self, id: u16, new_name: &str) -> Result<(), CardError> {
         let name = new_name.trim();
@@ -329,6 +334,26 @@ mod tests {
         let manager = CardManager::new();
 
         assert!(manager.get_by_name("A").is_empty());
+    }
+
+    #[test]
+    fn get_all_empty() {
+        let manager = CardManager::new();
+
+        assert!(manager.get_all().is_empty());
+    }
+
+    #[test]
+    fn get_all_after_moving_card() {
+        let mut manager = CardManager::new();
+        let id_a = manager.add("A").unwrap();
+        let id_b = manager.add("B").unwrap();
+        let id_c = manager.add("C").unwrap();
+        manager.move_to(id_c, 0).unwrap();
+
+        let result: Vec<u16> = manager.get_all().iter().map(|card| card.get_id()).collect();
+
+        assert_eq!(result, vec![id_c, id_a, id_b]);
     }
 
     #[test]
