@@ -78,6 +78,12 @@ pub const BUTTON_GAP: f32 = 8.0;
 pub const DROPDOWN_WIDTH: f32 = 200.0;
 /// Between the dropdown value and its arrow.
 pub const DROPDOWN_HANDLE_GAP: f32 = 8.0;
+/// Width of the list name form on Home.
+pub const LIST_FORM_WIDTH: f32 = 240.0;
+/// Width of the context menu.
+pub const CONTEXT_MENU_WIDTH: f32 = 160.0;
+/// Inside the context menu.
+pub const CONTEXT_MENU_PADDING: f32 = 4.0;
 pub const DIALOG_WIDTH: f32 = 360.0;
 /// Inside the dialog.
 pub const DIALOG_PADDING: f32 = 16.0;
@@ -102,6 +108,9 @@ pub const FRAME_HEIGHT: f32 = 480.0;
 pub const BUTTON_RADIUS: f32 = 6.0;
 /// Dropdown field and menu.
 pub const DROPDOWN_RADIUS: f32 = 6.0;
+/// Text field, e.g. the list name.
+pub const TEXT_FIELD_RADIUS: f32 = 6.0;
+pub const CONTEXT_MENU_RADIUS: f32 = 6.0;
 /// Sidebar and table rows.
 pub const ROW_RADIUS: f32 = 4.0;
 pub const BOARD_COLUMN_RADIUS: f32 = 8.0;
@@ -611,6 +620,9 @@ mod tests {
             ("--button-gap", Number(BUTTON_GAP)),
             ("--dropdown-width", Number(DROPDOWN_WIDTH)),
             ("--dropdown-handle-gap", Number(DROPDOWN_HANDLE_GAP)),
+            ("--list-form-width", Number(LIST_FORM_WIDTH)),
+            ("--context-menu-width", Number(CONTEXT_MENU_WIDTH)),
+            ("--context-menu-padding", Number(CONTEXT_MENU_PADDING)),
             ("--dialog-width", Number(DIALOG_WIDTH)),
             ("--dialog-padding", Number(DIALOG_PADDING)),
             ("--dialog-gap", Number(DIALOG_GAP)),
@@ -623,6 +635,8 @@ mod tests {
             ("--frame-height", Number(FRAME_HEIGHT)),
             ("--button-radius", Number(BUTTON_RADIUS)),
             ("--dropdown-radius", Number(DROPDOWN_RADIUS)),
+            ("--text-field-radius", Number(TEXT_FIELD_RADIUS)),
+            ("--context-menu-radius", Number(CONTEXT_MENU_RADIUS)),
             ("--row-radius", Number(ROW_RADIUS)),
             ("--board-column-radius", Number(BOARD_COLUMN_RADIUS)),
             ("--card-radius", Number(CARD_RADIUS)),

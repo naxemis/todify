@@ -43,7 +43,8 @@
  *   must be multiples of 4px. The exception is the 640x480 frame, which
  *   follows window_size in gui/src/main.rs.
  * - Corner radius: 4, 6, 8 or 10px, growing with the size of the element:
- *   row 4 < button, field, card 6 < board column 8 < dialog and toast 10.
+ *   row 4 < button, dropdown field, text field, card, context menu 6 <
+ *   board column 8 < dialog and toast 10.
  *   A nested element has a smaller radius than its parent.
  * - Text: size 12, 14, 16 or 20px; weight 400 or 600 only. --line-height 1.3
  *   is the default relative line height in Iced.
@@ -91,6 +92,9 @@
   --button-gap: 8px; /* between buttons in a row */
   --dropdown-width: 200px; /* width of the dropdown field and its menu */
   --dropdown-handle-gap: 8px; /* between the dropdown value and its arrow */
+  --list-form-width: 240px; /* width of the list name form on Home */
+  --context-menu-width: 160px; /* width of the context menu */
+  --context-menu-padding: 4px; /* inside the context menu */
   --dialog-width: 360px;
   --dialog-padding: 16px; /* inside the dialog */
   --dialog-gap: 12px; /* between title, body and button row */
@@ -125,6 +129,8 @@
   /* Corner radius (theme-independent) */
   --button-radius: 6px;
   --dropdown-radius: 6px; /* dropdown field and menu */
+  --text-field-radius: 6px; /* text field, e.g. the list name */
+  --context-menu-radius: 6px;
   --row-radius: 4px; /* sidebar and table rows */
   --board-column-radius: 8px;
   --card-radius: 6px;
