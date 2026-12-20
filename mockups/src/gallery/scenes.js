@@ -20,6 +20,7 @@ import List from '../screens/List.vue';
 import Settings from '../screens/Settings.vue';
 import ConfirmDialog from '../overlays/ConfirmDialog.vue';
 import ErrorDialog from '../overlays/ErrorDialog.vue';
+import ListNameDialog from '../overlays/ListNameDialog.vue';
 import Toast from '../overlays/Toast.vue';
 import ContextMenu from '../overlays/ContextMenu.vue';
 import {
@@ -106,6 +107,21 @@ function errorOverlay(props) {
 }
 
 /**
+ * Builds a ListNameDialog overlay.
+ *
+ * @param {Object} props - props of ListNameDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function listNameOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: ListNameDialog,
+    props,
+    events: logEvents(['name', 'submit', 'cancel']),
+  });
+}
+
+/**
  * Builds a Toast overlay.
  *
  * @param {Object} props - props of Toast
@@ -149,6 +165,14 @@ function deleteConfirm(name) {
     confirmLabel: 'Delete',
     danger: true,
   });
+}
+
+function createList() {
+  return listNameOverlay({ mode: 'create', name: '' });
+}
+
+function renameList(name) {
+  return listNameOverlay({ mode: 'rename', name });
 }
 
 const loadError = errorOverlay({
@@ -238,25 +262,21 @@ function welcomeScene(id, label, loading, overlay) {
  * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set to show
  * @param {Object} [options]
  * @param {boolean} [options.readOnly] - value of the `readOnly` prop
- * @param {{ mode: 'create' | 'rename', name: string } | null} [options.form] - value of the `form` prop
  * @param {SceneOverlay} [options.overlay] - overlay on top of the screen
  * @returns {Scene}
  */
-function homeScene(id, label, lists, { readOnly = false, form = null, overlay } = {}) {
+function homeScene(id, label, lists, { readOnly = false, overlay } = {}) {
   return {
     id,
     label,
     screen: Home,
-    props: { lists, readOnly, form },
+    props: { lists, readOnly },
     events: logEvents([
       'select',
       'create',
       'menu',
       'home',
       'settings',
-      'name',
-      'submit',
-      'cancel',
     ]),
     ...(overlay && { overlay }),
   };
@@ -321,11 +341,9 @@ const records = [
   homeScene('home', 'Home', typicalLists),
   homeScene('home-no-lists', 'Home · no lists', noLists),
   homeScene('home-read-only', 'Home · read-only', typicalLists, { readOnly: true }),
-  homeScene('home-create', 'Home · new list', typicalLists, {
-    form: { mode: 'create', name: '' },
-  }),
-  homeScene('home-rename', 'Home · rename list', typicalLists, {
-    form: { mode: 'rename', name: typicalLists[0].name },
+  homeScene('home-create', 'Home · new list', typicalLists, { overlay: createList() }),
+  homeScene('home-empty-create', 'Home · no lists, new list', noLists, {
+    overlay: createList(),
   }),
   listScene('list-selected', 'List · selected', typicalLists),
   listScene('list-unselected', 'List · unselected', typicalLists, { selectedId: null }),
@@ -336,6 +354,9 @@ const records = [
   listScene('list-many-lists', 'List · many lists', manyLists),
   listScene('list-read-only', 'List · read-only', typicalLists, { readOnly: true }),
   listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
+  listScene('list-rename', 'List · rename list', typicalLists, {
+    overlay: renameList(typicalLists[0].name),
+  }),
   listScene('list-delete-confirm', 'List · delete confirmation', typicalLists, {
     overlay: deleteConfirm(typicalLists[0].name),
   }),
