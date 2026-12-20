@@ -79,7 +79,6 @@ impl ListManager {
         matching_lists
     }
 
-    // todo(core/list_manager): Add a public method that returns all lists, ordered by ID. Test an empty manager and the order after removing a middle list. (#1)
     /// Returns all lists, ordered by ID.
     pub fn get_all(&self) -> Vec<&List> {
         self.lists.values().collect()
@@ -193,6 +192,26 @@ mod tests {
         let manager = ListManager::new();
 
         assert!(manager.get_by_name("A").is_empty());
+    }
+
+    #[test]
+    fn get_all_empty() {
+        let manager = ListManager::new();
+
+        assert!(manager.get_all().is_empty());
+    }
+
+    #[test]
+    fn get_all_after_removing_middle_list() {
+        let mut manager = ListManager::new();
+        let id_a = manager.add("A").unwrap();
+        let id_b = manager.add("B").unwrap();
+        let id_c = manager.add("C").unwrap();
+        manager.remove(id_b);
+
+        let result: Vec<u16> = manager.get_all().iter().map(|list| list.get_id()).collect();
+
+        assert_eq!(result, vec![id_a, id_c]);
     }
 
     #[test]
