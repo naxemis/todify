@@ -64,6 +64,7 @@ fn hint<'a>(palette: Palette, lists: &ListManager) -> Element<'a, Message> {
     .into()
 }
 
+/// "No lists yet" with a button that creates the first list.
 fn empty_state<'a>(palette: Palette) -> Element<'a, Message> {
     column![
         caption(palette, "No lists yet"),
@@ -80,6 +81,7 @@ fn empty_state<'a>(palette: Palette) -> Element<'a, Message> {
     .into()
 }
 
+/// Small secondary text, for the summary and the hints.
 fn caption<'a>(palette: Palette, content: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(content)
         .size(style::FONT_SIZE_CAPTION)

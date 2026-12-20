@@ -16,18 +16,32 @@ use crate::style::{self, ThemeId};
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// The lists were read from disk at startup.
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
+    /// The startup snapshot of the loaded lists was written.
     StartupSnapshotSaved(Result<(), Arc<StorageError>>),
+    /// The user went to Home; this clears the selected list.
     HomeOpened,
+    /// The user opened Settings.
     SettingsOpened,
+    /// The user clicked a list in the sidebar; holds its ID.
     ListSelected(u16),
+    /// The cursor moved; holds its position in the window. The context menu
+    /// opens there, because a right click itself carries no position.
     CursorMoved(Point),
+    /// The user right-clicked a list in the sidebar; holds its ID.
     ListMenuOpened(u16),
+    /// The user clicked outside the open context menu.
     ListMenuClosed,
+    /// The user asked to create a list; opens the list name dialog.
     CreateListRequested,
+    /// The user chose "Rename" in the context menu; holds the list ID.
     RenameListRequested(u16),
+    /// The text in the list name field changed; holds the whole text.
     ListNameChanged(String),
+    /// The user confirmed the list name dialog, with its button or Enter.
     ListFormSubmitted,
+    /// The user closed the list name dialog without saving.
     ListFormCancelled,
 }
 
@@ -50,19 +64,28 @@ enum Error {
     ListsLoadFailed(Arc<StorageError>),
 }
 
+/// What the list name dialog does when it is submitted.
 pub(crate) enum ListFormMode {
+    /// Adds a new list.
     Create,
     /// Holds the ID of the renamed list.
     Rename(u16),
 }
 
+/// The state of the open list name dialog.
 pub(crate) struct ListForm {
+    /// Whether the dialog creates a list or renames one.
     pub(crate) mode: ListFormMode,
+    /// The text in the field, not yet saved to the lists.
     pub(crate) name: String,
 }
 
+/// The open context menu of a list in the sidebar.
 pub(crate) struct ListMenu {
+    /// The list the menu acts on.
     pub(crate) list_id: u16,
+    /// Where the menu opens: the cursor position when it was opened, not the
+    /// current one.
     pub(crate) position: Point,
 }
 
@@ -73,10 +96,17 @@ pub struct App {
     lists: Option<ListManager>,
     warnings: Vec<Warning>,
     current_error: Option<Error>,
+    /// The ID of the list shown on the List screen. It lives here, not in
+    /// `Screen::List`, so it survives going to another screen and back.
     selected_list: Option<u16>,
+    /// The color theme of the whole window.
     theme: ThemeId,
+    /// The list name dialog, when it is open.
     list_form: Option<ListForm>,
+    /// The last known cursor position in the window, kept to place the
+    /// context menu.
     cursor_position: Point,
+    /// The context menu of a list, when it is open.
     list_menu: Option<ListMenu>,
 }
 
@@ -248,6 +278,9 @@ impl App {
         mouse_area(layers).on_move(Message::CursorMoved).into()
     }
 
+    /// Closes the context menu and opens the list name dialog with the
+    /// current name of the list, then focuses the field. Does nothing more
+    /// when the list does not exist.
     fn request_list_rename(&mut self, list_id: u16) -> Task<Message> {
         self.list_menu = None;
 
@@ -267,6 +300,8 @@ impl App {
         operation::focus(list_name::LIST_NAME_ID)
     }
 
+    /// Creates or renames the list with the name from the dialog and closes
+    /// the dialog. When the name is rejected, the dialog stays open.
     fn submit_list_form(&mut self) {
         let (Some(lists), Some(form)) = (&mut self.lists, &self.list_form) else {
             return;

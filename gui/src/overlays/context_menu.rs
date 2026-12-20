@@ -46,6 +46,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         .into()
 }
 
+/// One row of the menu that emits `message` when clicked.
 fn item<'a, Message: Clone + 'a>(
     palette: Palette,
     label: &'a str,

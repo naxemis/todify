@@ -93,6 +93,7 @@ fn row<'a>(palette: Palette, list: &'a List, selected: bool) -> Element<'a, Mess
         .into()
 }
 
+/// A row that cannot be clicked, shown when there are no lists.
 fn empty_row<'a>(palette: Palette) -> Element<'a, Message> {
     let label = text("No lists yet")
         .size(style::FONT_SIZE_CAPTION)
@@ -106,6 +107,7 @@ fn empty_row<'a>(palette: Palette) -> Element<'a, Message> {
         .into()
 }
 
+/// The line between Home, the lists and Settings.
 fn separator<'a>(palette: Palette) -> Element<'a, Message> {
     rule::horizontal(style::BORDER_WIDTH)
         .style(move |_theme| style::sidebar::separator(palette))
