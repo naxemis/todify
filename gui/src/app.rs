@@ -9,12 +9,16 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
+use crate::style::ThemeId;
+
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub enum Message {
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
     StartupSnapshotSaved(Result<(), Arc<StorageError>>),
-    // todo(app/message): Add navigation messages: HomeOpened, SettingsOpened, ListSelected (list ID). (#10)
+    HomeOpened,
+    SettingsOpened,
+    ListSelected(u16),
     // todo(app/message): Add form messages: CreateListRequested, RenameListRequested (list ID), ListNameChanged (text), ListFormSubmitted, ListFormCancelled. (#11)
     // todo(app/message): Add menu messages: CursorMoved (point), ListMenuOpened (list ID), ListMenuClosed. (#12)
 }
@@ -40,7 +44,6 @@ enum Error {
 
 // todo(app/form): Add a type for the list form: its mode (create, or rename with a list ID) and the typed name. The home screen reads it, so the fields must be visible outside this file. (#6)
 // todo(app/menu): Add a type for the open list menu: the list ID and the point where it was opened. (#7)
-
 #[allow(dead_code)]
 pub struct App {
     local_storage: Arc<LocalStorage>,
@@ -48,6 +51,8 @@ pub struct App {
     lists: Option<ListManager>,
     warnings: Vec<Warning>,
     current_error: Option<Error>,
+    selected_list: Option<u16>,
+    theme: ThemeId,
     // todo(app): Add fields for the selected list ID, theme, list form, cursor position and open list menu. The selected list, form and menu are optional. (#8)
 }
 
@@ -68,6 +73,8 @@ impl App {
                 lists: None,
                 warnings: Vec::new(),
                 current_error: None,
+                selected_list: None,
+                theme: ThemeId::default(),
                 // todo(app): Set the initial values: default theme, cursor at the origin, the rest empty. (#9)
             },
             load_lists_task,
@@ -114,6 +121,20 @@ impl App {
             Message::StartupSnapshotSaved(Ok(())) => Task::none(),
             Message::StartupSnapshotSaved(Err(error)) => {
                 self.warnings.push(Warning::StartupSnapshotFailed(error));
+                Task::none()
+            }
+            Message::HomeOpened => {
+                self.current_screen = Screen::Home;
+                self.selected_list = None;
+                Task::none()
+            }
+            Message::SettingsOpened => {
+                self.current_screen = Screen::Settings;
+                Task::none()
+            }
+            Message::ListSelected(list_id) => {
+                self.selected_list = Some(list_id);
+                self.current_screen = Screen::List;
                 Task::none()
             }
         }
