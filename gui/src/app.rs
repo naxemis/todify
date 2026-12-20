@@ -1,7 +1,8 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-use iced::{Element, Point, Task};
+use iced::widget::{container, mouse_area, operation, space, stack, text};
+use iced::{Element, Length, Point, Task};
 use std::path::PathBuf;
 use std::sync::Arc;
 use todify_core::errors::storage_error::StorageError;
@@ -9,9 +10,10 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-use crate::style::ThemeId;
+use crate::overlays::context_menu;
+use crate::screens::{home, settings, sidebar_layout};
+use crate::style::{self, ThemeId};
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub enum Message {
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
@@ -59,8 +61,6 @@ pub(crate) struct ListForm {
     pub(crate) name: String,
 }
 
-// The menu view does not exist yet, so nothing reads the fields.
-#[allow(dead_code)]
 pub(crate) struct ListMenu {
     pub(crate) list_id: u16,
     pub(crate) position: Point,
@@ -108,7 +108,6 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        // todo(app/update): Once the views exist, focus the name field after CreateListRequested and RenameListRequested. (#25)
         match message {
             Message::ListsLoaded(Ok(load_outcome)) => match load_outcome {
                 LoadOutcome::Loaded(manager) => {
@@ -178,12 +177,9 @@ impl App {
                     mode: ListFormMode::Create,
                     name: String::new(),
                 });
-                Task::none()
+                operation::focus(home::LIST_NAME_ID)
             }
-            Message::RenameListRequested(list_id) => {
-                self.request_list_rename(list_id);
-                Task::none()
-            }
+            Message::RenameListRequested(list_id) => self.request_list_rename(list_id),
             Message::ListNameChanged(name) => {
                 if let Some(form) = &mut self.list_form {
                     form.name = name;
@@ -202,13 +198,53 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        // todo(app/view): Once the views exist, show the view of the current screen. List shows the sidebar layout with empty content, Welcome keeps the text. (#22)
-        // todo(app/view): Wrap everything in a full-size container with style::container::window. While lists are None, show only this container. (#23)
-        // todo(app/view): Stack the open menu with a Rename item on top of the screen, and emit CursorMoved from a mouse_area around the whole window. (#24)
-        iced::widget::text("todify").into()
+        let palette = self.theme.palette();
+
+        let content: Element<'_, Message> = match &self.lists {
+            Some(lists) => self.window_content(lists),
+            None => space().into(),
+        };
+
+        container(content)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_theme| style::container::window(palette))
+            .into()
     }
 
-    fn request_list_rename(&mut self, list_id: u16) {
+    /// The current screen with the open menu over it.
+    fn window_content<'a>(&'a self, lists: &'a ListManager) -> Element<'a, Message> {
+        let palette = self.theme.palette();
+
+        let screen = match self.current_screen {
+            Screen::Welcome => text("todify").into(),
+            Screen::Home => home::view(palette, lists, self.list_form.as_ref()),
+            Screen::List => sidebar_layout(
+                palette,
+                lists,
+                self.selected_list,
+                space().width(Length::Fill).height(Length::Fill),
+            ),
+            Screen::Settings => settings::view(palette),
+        };
+
+        // The stack is there without a menu too: a different root widget would
+        // reset the state of the screen, such as the scroll of the sidebar.
+        let mut layers = stack![screen].width(Length::Fill).height(Length::Fill);
+
+        if let Some(menu) = &self.list_menu {
+            layers = layers.push(context_menu::view(
+                palette,
+                [("Rename", Message::RenameListRequested(menu.list_id))],
+                menu.position,
+                Message::ListMenuClosed,
+            ));
+        }
+
+        mouse_area(layers).on_move(Message::CursorMoved).into()
+    }
+
+    fn request_list_rename(&mut self, list_id: u16) -> Task<Message> {
         self.list_menu = None;
 
         let Some(list) = self
@@ -216,7 +252,7 @@ impl App {
             .as_ref()
             .and_then(|lists| lists.get_by_id(list_id))
         else {
-            return;
+            return Task::none();
         };
 
         self.current_screen = Screen::Home;
@@ -224,6 +260,8 @@ impl App {
             mode: ListFormMode::Rename(list_id),
             name: list.get_name().to_owned(),
         });
+
+        operation::focus(home::LIST_NAME_ID)
     }
 
     fn submit_list_form(&mut self) {
