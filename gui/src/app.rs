@@ -11,7 +11,7 @@ use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
 use crate::overlays::{context_menu, list_name};
-use crate::screens::{home, settings, sidebar_layout};
+use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 
 #[derive(Debug, Clone)]
@@ -248,12 +248,7 @@ impl App {
         let screen = match self.current_screen {
             Screen::Welcome => text("todify").into(),
             Screen::Home => home::view(palette, lists),
-            Screen::List => sidebar_layout(
-                palette,
-                lists,
-                self.selected_list,
-                space().width(Length::Fill).height(Length::Fill),
-            ),
+            Screen::List => list::view(palette, lists, self.selected_list),
             Screen::Settings => settings::view(palette),
         };
 
