@@ -81,6 +81,11 @@ impl List {
         self.column_manager.get_by_name(name)
     }
 
+    /// Returns all columns, ordered by place.
+    pub fn get_all_columns(&self) -> Vec<&Column> {
+        self.column_manager.get_all()
+    }
+
     /// Renames the column with the given ID.
     ///
     /// Leading and trailing whitespace is removed from `new_name`.
@@ -266,6 +271,17 @@ mod tests {
         let column_id = list.add_column("B").unwrap();
 
         assert!(list.get_column_by_id(column_id).is_some());
+    }
+
+    #[test]
+    fn get_all_columns() {
+        let mut list = List::new(1, String::from("A"));
+        let column_id = list.add_column("B").unwrap();
+
+        let result = list.get_all_columns();
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].get_id(), column_id);
     }
 
     #[test]

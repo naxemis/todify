@@ -1,8 +1,8 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-use crate::app::Screen::Welcome;
-use iced::{Element, Task};
+use iced::widget::{container, mouse_area, operation, space, stack, text};
+use iced::{Element, Length, Point, Task};
 use std::path::PathBuf;
 use std::sync::Arc;
 use todify_core::errors::storage_error::StorageError;
@@ -10,11 +10,39 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-#[allow(dead_code)]
+use crate::overlays::{context_menu, list_name};
+use crate::screens::{home, settings, sidebar_layout};
+use crate::style::{self, ThemeId};
+
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// The lists were read from disk at startup.
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
+    /// The startup snapshot of the loaded lists was written.
     StartupSnapshotSaved(Result<(), Arc<StorageError>>),
+    /// The user went to Home; this clears the selected list.
+    HomeOpened,
+    /// The user opened Settings.
+    SettingsOpened,
+    /// The user clicked a list in the sidebar; holds its ID.
+    ListSelected(u16),
+    /// The cursor moved; holds its position in the window. The context menu
+    /// opens there, because a right click itself carries no position.
+    CursorMoved(Point),
+    /// The user right-clicked a list in the sidebar; holds its ID.
+    ListMenuOpened(u16),
+    /// The user clicked outside the open context menu.
+    ListMenuClosed,
+    /// The user asked to create a list; opens the list name dialog.
+    CreateListRequested,
+    /// The user chose "Rename" in the context menu; holds the list ID.
+    RenameListRequested(u16),
+    /// The text in the list name field changed; holds the whole text.
+    ListNameChanged(String),
+    /// The user confirmed the list name dialog, with its button or Enter.
+    ListFormSubmitted,
+    /// The user closed the list name dialog without saving.
+    ListFormCancelled,
 }
 
 #[allow(dead_code)]
@@ -36,6 +64,31 @@ enum Error {
     ListsLoadFailed(Arc<StorageError>),
 }
 
+/// What the list name dialog does when it is submitted.
+pub(crate) enum ListFormMode {
+    /// Adds a new list.
+    Create,
+    /// Holds the ID of the renamed list.
+    Rename(u16),
+}
+
+/// The state of the open list name dialog.
+pub(crate) struct ListForm {
+    /// Whether the dialog creates a list or renames one.
+    pub(crate) mode: ListFormMode,
+    /// The text in the field, not yet saved to the lists.
+    pub(crate) name: String,
+}
+
+/// The open context menu of a list in the sidebar.
+pub(crate) struct ListMenu {
+    /// The list the menu acts on.
+    pub(crate) list_id: u16,
+    /// Where the menu opens: the cursor position when it was opened, not the
+    /// current one.
+    pub(crate) position: Point,
+}
+
 #[allow(dead_code)]
 pub struct App {
     local_storage: Arc<LocalStorage>,
@@ -43,6 +96,18 @@ pub struct App {
     lists: Option<ListManager>,
     warnings: Vec<Warning>,
     current_error: Option<Error>,
+    /// The ID of the list shown on the List screen. It lives here, not in
+    /// `Screen::List`, so it survives going to another screen and back.
+    selected_list: Option<u16>,
+    /// The color theme of the whole window.
+    theme: ThemeId,
+    /// The list name dialog, when it is open.
+    list_form: Option<ListForm>,
+    /// The last known cursor position in the window, kept to place the
+    /// context menu.
+    cursor_position: Point,
+    /// The context menu of a list, when it is open.
+    list_menu: Option<ListMenu>,
 }
 
 impl App {
@@ -58,10 +123,15 @@ impl App {
         (
             Self {
                 local_storage,
-                current_screen: Welcome,
+                current_screen: Screen::Home,
                 lists: None,
                 warnings: Vec::new(),
                 current_error: None,
+                selected_list: None,
+                theme: ThemeId::default(),
+                list_form: None,
+                cursor_position: Point::ORIGIN,
+                list_menu: None,
             },
             load_lists_task,
         )
@@ -99,11 +169,153 @@ impl App {
                 self.warnings.push(Warning::StartupSnapshotFailed(error));
                 Task::none()
             }
+            Message::HomeOpened => {
+                self.current_screen = Screen::Home;
+                self.selected_list = None;
+                self.list_form = None;
+                Task::none()
+            }
+            Message::SettingsOpened => {
+                self.current_screen = Screen::Settings;
+                self.list_form = None;
+                Task::none()
+            }
+            Message::ListSelected(list_id) => {
+                self.selected_list = Some(list_id);
+                self.current_screen = Screen::List;
+                self.list_form = None;
+                Task::none()
+            }
+            Message::CursorMoved(position) => {
+                self.cursor_position = position;
+                Task::none()
+            }
+            Message::ListMenuOpened(list_id) => {
+                self.list_menu = Some(ListMenu {
+                    list_id,
+                    position: self.cursor_position,
+                });
+                Task::none()
+            }
+            Message::ListMenuClosed => {
+                self.list_menu = None;
+                Task::none()
+            }
+            Message::CreateListRequested => {
+                self.list_form = Some(ListForm {
+                    mode: ListFormMode::Create,
+                    name: String::new(),
+                });
+                operation::focus(list_name::LIST_NAME_ID)
+            }
+            Message::RenameListRequested(list_id) => self.request_list_rename(list_id),
+            Message::ListNameChanged(name) => {
+                if let Some(form) = &mut self.list_form {
+                    form.name = name;
+                }
+                Task::none()
+            }
+            Message::ListFormSubmitted => {
+                self.submit_list_form();
+                Task::none()
+            }
+            Message::ListFormCancelled => {
+                self.list_form = None;
+                Task::none()
+            }
         }
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        iced::widget::text("todify").into()
+        let palette = self.theme.palette();
+
+        let content: Element<'_, Message> = match &self.lists {
+            Some(lists) => self.window_content(lists),
+            None => space().into(),
+        };
+
+        container(content)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_theme| style::container::window(palette))
+            .into()
+    }
+
+    /// The current screen with the open menu and the list name dialog over it.
+    fn window_content<'a>(&'a self, lists: &'a ListManager) -> Element<'a, Message> {
+        let palette = self.theme.palette();
+
+        let screen = match self.current_screen {
+            Screen::Welcome => text("todify").into(),
+            Screen::Home => home::view(palette, lists),
+            Screen::List => sidebar_layout(
+                palette,
+                lists,
+                self.selected_list,
+                space().width(Length::Fill).height(Length::Fill),
+            ),
+            Screen::Settings => settings::view(palette),
+        };
+
+        // The stack is there without a menu too: a different root widget would
+        // reset the state of the screen, such as the scroll of the sidebar.
+        let mut layers = stack![screen].width(Length::Fill).height(Length::Fill);
+
+        if let Some(menu) = &self.list_menu {
+            layers = layers.push(context_menu::view(
+                palette,
+                [("Rename", Message::RenameListRequested(menu.list_id))],
+                menu.position,
+                Message::ListMenuClosed,
+            ));
+        }
+
+        // The dialog is the last layer, so it covers the menu too.
+        if let Some(form) = &self.list_form {
+            layers = layers.push(list_name::view(palette, form));
+        }
+
+        mouse_area(layers).on_move(Message::CursorMoved).into()
+    }
+
+    /// Closes the context menu and opens the list name dialog with the
+    /// current name of the list, then focuses the field. Does nothing more
+    /// when the list does not exist.
+    fn request_list_rename(&mut self, list_id: u16) -> Task<Message> {
+        self.list_menu = None;
+
+        let Some(list) = self
+            .lists
+            .as_ref()
+            .and_then(|lists| lists.get_by_id(list_id))
+        else {
+            return Task::none();
+        };
+
+        self.list_form = Some(ListForm {
+            mode: ListFormMode::Rename(list_id),
+            name: list.get_name().to_owned(),
+        });
+
+        operation::focus(list_name::LIST_NAME_ID)
+    }
+
+    /// Creates or renames the list with the name from the dialog and closes
+    /// the dialog. When the name is rejected, the dialog stays open.
+    fn submit_list_form(&mut self) {
+        let (Some(lists), Some(form)) = (&mut self.lists, &self.list_form) else {
+            return;
+        };
+
+        let result = match form.mode {
+            ListFormMode::Create => lists.add(&form.name).map(|_| ()),
+            ListFormMode::Rename(list_id) => lists.rename(list_id, &form.name),
+        };
+
+        // On an error the form stays open, so the typed name is not lost.
+        if result.is_ok() {
+            self.list_form = None;
+        }
     }
 
     fn startup_snapshot_task(&self, list_manager: ListManager) -> Task<Message> {

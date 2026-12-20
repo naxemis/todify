@@ -4,17 +4,17 @@
   separator, "Settings". The separators are `rule::horizontal` in Iced.
   Receives `lists` (all lists, in display order) and `selectedId` (id of the
   selected list, or null). Holds no state of its own. Emits `select` with the
-  id of the clicked list; the parent decides what is selected. Emits `delete`
-  with the id of the list whose "×" button was clicked (without `select`); the
-  widget deletes nothing itself, the parent decides. Emits `home` and
+  id of the clicked list; the parent decides what is selected. Emits `menu`
+  with the id of the list whose row was right-clicked, anywhere on the row
+  (without `select`); the browser menu does not open. The widget opens,
+  renames and deletes nothing itself, the parent decides. Emits `home` and
   `settings`, both without a parameter, when the matching button is clicked.
   Only the area of the lists scrolls; the buttons and separators stay in
   place, and "Settings" is always at the very bottom.
   Edge cases: no lists shows a single non-interactive "No lists yet" row,
-  names stay on one line and are clipped without an ellipsis (the "×" is
-  always visible), and rows keep their full height while the lists area
-  scrolls.
-  All buttons are the shared Button widget (secondary variant).
+  which emits nothing; names stay on one line and are clipped without an
+  ellipsis; rows keep their full height while the lists area scrolls.
+  Both buttons are the shared Button widget (secondary variant).
   Counterpart in the GUI: gui/src/widgets/sidebar.rs.
 -->
 
@@ -28,7 +28,7 @@ defineProps({
   selectedId: { type: Number, default: null },
 });
 
-const emit = defineEmits(['select', 'delete', 'home', 'settings']);
+const emit = defineEmits(['select', 'menu', 'home', 'settings']);
 </script>
 
 <template>
@@ -44,13 +44,9 @@ const emit = defineEmits(['select', 'delete', 'home', 'settings']);
           class="row"
           :class="{ selected: list.id === selectedId }"
           @click="emit('select', list.id)"
+          @contextmenu.prevent="emit('menu', list.id)"
         >
           <span class="name">{{ list.name }}</span>
-          <!-- Browser-only workaround: Button emits `click` without the native event, so
-               `.stop` cannot go on it. In Iced the inner button captures the click itself. -->
-          <div class="delete" @click.stop>
-            <Button variant="secondary" @click="emit('delete', list.id)">×</Button>
-          </div>
         </div>
       </template>
     </div>
@@ -108,8 +104,7 @@ const emit = defineEmits(['select', 'delete', 'home', 'settings']);
   flex-direction: row;
   align-items: center;
   height: var(--row-height);
-  /* No right padding: the delete button brings its own, so "×" sits at the same inset as the name. */
-  padding: 0 0 0 var(--row-padding-x);
+  padding: 0 var(--row-padding-x);
   border-radius: var(--row-radius);
   background: transparent;
   cursor: pointer;
@@ -135,13 +130,6 @@ const emit = defineEmits(['select', 'delete', 'home', 'settings']);
 
 /* Home and Settings: keep their full height when the lists area is tall. */
 .nav {
-  flex-shrink: 0;
-}
-
-/* Wrapper of the "×" button. display: flex keeps the button the same size as
-   before (no inline baseline gap inside the wrapper). */
-.delete {
-  display: flex;
   flex-shrink: 0;
 }
 </style>

@@ -21,13 +21,13 @@ jobs:
             dev)
               if [[ "$SOURCE_BRANCH" == "dev" ||
                     "$SOURCE_BRANCH" == "main" ||
-                    "$SOURCE_BRANCH" =~ ^release-candidate/ ]]; then
+                    "$SOURCE_BRANCH" =~ ^rc/ ]]; then
                 echo "Invalid flow: $SOURCE_BRANCH -> $TARGET_BRANCH"
                 exit 1
               fi
               ;;
 
-            release-candidate/*)
+            rc/*)
               if [[ "$SOURCE_BRANCH" != "dev" ]]; then
                 echo "Only dev can target a release candidate branch."
                 echo "Invalid flow: $SOURCE_BRANCH -> $TARGET_BRANCH"
@@ -36,8 +36,8 @@ jobs:
               ;;
 
             main)
-              if [[ ! "$SOURCE_BRANCH" =~ ^release-candidate/[^/]+/rc[0-9]+$ ]]; then
-                echo "Only release-candidate/<version>/rc<number> can target main."
+              if [[ ! "$SOURCE_BRANCH" =~ ^rc/[^/]+/rc-[0-9]+$ ]]; then
+                echo "Only rc/<version>/rc-<number> can target main."
                 echo "Invalid flow: $SOURCE_BRANCH -> $TARGET_BRANCH"
                 exit 1
               fi

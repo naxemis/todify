@@ -2,22 +2,15 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/gui-sidebar
-// todo(app): Start on the Home screen instead of Welcome.
-// todo(widgets/sidebar): Show all lists and emit a Message on selection.
-// todo(app): Store the selected list in App, not in the List screen variant, so it survives navigation.
-// todo(screens/home): Add list selection and create/rename of lists.
-
 // Branch: feat/gui-list-view
 // todo(screens/list): Show the sidebar with other lists and the main view of the selected list.
 // todo(widgets/table): Show the selected list's items in a table, borrowing data from App.
 // todo(screens/list): Show an empty state when no list is selected.
 
 // Branch: feat/gui-confirm-dialog
-// todo(overlays/dialog): Add a shared dialog frame (title, body, button row) that returns only the user's choice.
 // todo(overlays/confirm): Add a confirmation dialog with a message and confirm/cancel buttons.
 // todo(app): Store the pending action in App; the dialog never knows what it controls.
-// todo(widgets/sidebar): Give each list a delete action that asks for confirmation first.
+// todo(overlays/context_menu): Add a "Delete" item to the list menu that asks for confirmation first.
 // todo(app): Deleting the selected list clears the selection.
 
 // Branch: feat/gui-save

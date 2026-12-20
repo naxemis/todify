@@ -22,6 +22,10 @@
       `--toast-offset` from the edges. The layer lets clicks through to the
       screen below and only the toast takes them, because in Iced a toast
       blocks nothing.
+    - 'menu': no backdrop, the top left corner of the content at
+      `overlay.position` (`{ x, y }` in pixels from the top left corner of the
+      frame), applied as padding of the layer. The layer takes every click, so
+      the screen below cannot be clicked while the menu is open.
   Any other kind renders no overlay and logs an error once per scene change.
   Counterpart in the GUI: the application window (`window_size` in
   gui/src/main.rs).
@@ -39,6 +43,7 @@ const props = defineProps({
 const layerClasses = {
   dialog: 'layer-dialog',
   toast: 'layer-toast',
+  menu: 'layer-menu',
 };
 
 /** Class of the overlay layer, or null when there is no overlay or its kind is unknown. */
@@ -48,6 +53,16 @@ const layerClass = computed(() => {
     return null;
   }
   return layerClasses[overlay.kind];
+});
+
+/** Inline style that places a menu at `overlay.position`; null for other kinds. */
+const layerStyle = computed(() => {
+  const overlay = props.scene.overlay;
+  if (overlay?.kind !== 'menu' || !overlay.position) {
+    return null;
+  }
+  const { x, y } = overlay.position;
+  return { paddingLeft: `${x}px`, paddingTop: `${y}px` };
 });
 
 // A watcher runs when the scene changes, not on every render, so an unknown
@@ -73,7 +88,7 @@ watch(
       v-bind="scene.props"
       v-on="scene.events"
     />
-    <div v-if="layerClass" class="layer" :class="layerClass">
+    <div v-if="layerClass" class="layer" :class="layerClass" :style="layerStyle">
       <component
         :is="scene.overlay.component"
         :key="scene.id"
@@ -120,5 +135,11 @@ watch(
 
 .layer-toast > :deep(*) {
   pointer-events: auto;
+}
+
+/* No backdrop; the padding from `layerStyle` places the menu. */
+.layer-menu {
+  align-items: flex-start;
+  justify-content: flex-start;
 }
 </style>

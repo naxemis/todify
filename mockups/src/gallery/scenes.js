@@ -1,9 +1,9 @@
 /**
  * The single source of truth for the scene gallery. A scene is one screen in one
- * state, optionally with an overlay (a dialog or a toast) on top of it. This
+ * state, optionally with an overlay (a dialog, a toast or a menu) on top of it. This
  * file holds the `Scene` and `SceneOverlay` typedefs, the helper that builds
  * the event handlers, one small builder per screen, and the `scenes` array in
- * display order, including the scenes with a dialog or a toast on top. The
+ * display order, including the scenes with an overlay on top. The
  * texts of the overlays live here, because the overlay components only render
  * what they receive.
  *
@@ -20,7 +20,9 @@ import List from '../screens/List.vue';
 import Settings from '../screens/Settings.vue';
 import ConfirmDialog from '../overlays/ConfirmDialog.vue';
 import ErrorDialog from '../overlays/ErrorDialog.vue';
+import ListNameDialog from '../overlays/ListNameDialog.vue';
 import Toast from '../overlays/Toast.vue';
+import ContextMenu from '../overlays/ContextMenu.vue';
 import {
   typicalLists,
   noLists,
@@ -36,7 +38,8 @@ import {
  * An overlay shown on top of a screen.
  *
  * @typedef {Object} SceneOverlay
- * @property {'dialog' | 'toast'} kind - decides the layer: a dialog is centered on a dimmed backdrop, a toast sits in the bottom right corner with no backdrop
+ * @property {'dialog' | 'toast' | 'menu'} kind - decides the layer: a dialog is centered on a dimmed backdrop, a toast sits in the bottom right corner with no backdrop, a menu sits at `position` with no backdrop
+ * @property {{ x: number, y: number }} [position] - only for a menu: its top left corner, in pixels from the top left corner of the frame
  * @property {import('vue').Component} component - the overlay to render
  * @property {Object} props - props passed to the overlay
  * @property {Object<string, Function>} events - emit name to handler, bound with v-on
@@ -104,6 +107,21 @@ function errorOverlay(props) {
 }
 
 /**
+ * Builds a ListNameDialog overlay.
+ *
+ * @param {Object} props - props of ListNameDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function listNameOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: ListNameDialog,
+    props,
+    events: logEvents(['name', 'submit', 'cancel']),
+  });
+}
+
+/**
  * Builds a Toast overlay.
  *
  * @param {Object} props - props of Toast
@@ -115,6 +133,23 @@ function toastOverlay(props) {
     component: Toast,
     props,
     events: logEvents(['dismiss']),
+  });
+}
+
+/**
+ * Builds a ContextMenu overlay.
+ *
+ * @param {Object} props - props of ContextMenu
+ * @param {{ x: number, y: number }} position - top left corner in the frame
+ * @returns {Readonly<SceneOverlay>}
+ */
+function menuOverlay(props, position) {
+  return Object.freeze({
+    kind: 'menu',
+    component: ContextMenu,
+    props,
+    position,
+    events: logEvents(['choose']),
   });
 }
 
@@ -130,6 +165,14 @@ function deleteConfirm(name) {
     confirmLabel: 'Delete',
     danger: true,
   });
+}
+
+function createList() {
+  return listNameOverlay({ mode: 'create', name: '' });
+}
+
+function renameList(name) {
+  return listNameOverlay({ mode: 'rename', name });
 }
 
 const loadError = errorOverlay({
@@ -163,6 +206,17 @@ const saveErrorNoDetail = errorOverlay({
   message: SAVE_ERROR_MESSAGE,
   buttons: SAVE_ERROR_BUTTONS,
 });
+
+// Placed as if the first list row of the sidebar was right-clicked.
+const listMenu = menuOverlay(
+  {
+    items: [
+      { id: 'rename', label: 'Rename' },
+      { id: 'delete', label: 'Delete', danger: true },
+    ],
+  },
+  { x: 96, y: 64 },
+);
 
 const warningToast = toastOverlay({
   title: 'Lists recovered',
@@ -206,17 +260,24 @@ function welcomeScene(id, label, loading, overlay) {
  * @param {string} id - scene id
  * @param {string} label - caption in the scene list
  * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set to show
- * @param {boolean} [readOnly] - value of the `readOnly` prop
- * @param {SceneOverlay} [overlay] - overlay on top of the screen
+ * @param {Object} [options]
+ * @param {boolean} [options.readOnly] - value of the `readOnly` prop
+ * @param {SceneOverlay} [options.overlay] - overlay on top of the screen
  * @returns {Scene}
  */
-function homeScene(id, label, lists, readOnly = false, overlay) {
+function homeScene(id, label, lists, { readOnly = false, overlay } = {}) {
   return {
     id,
     label,
     screen: Home,
     props: { lists, readOnly },
-    events: logEvents(['select', 'create', 'delete', 'home', 'settings']),
+    events: logEvents([
+      'select',
+      'create',
+      'menu',
+      'home',
+      'settings',
+    ]),
     ...(overlay && { overlay }),
   };
 }
@@ -245,7 +306,7 @@ function listScene(
     label,
     screen: List,
     props: { lists, selectedId, readOnly },
-    events: logEvents(['select', 'delete', 'home', 'settings']),
+    events: logEvents(['select', 'menu', 'home', 'settings']),
     ...(overlay && { overlay }),
   };
 }
@@ -279,7 +340,11 @@ const records = [
   welcomeScene('welcome-load-error', 'Welcome · load error', true, loadError),
   homeScene('home', 'Home', typicalLists),
   homeScene('home-no-lists', 'Home · no lists', noLists),
-  homeScene('home-read-only', 'Home · read-only', typicalLists, true),
+  homeScene('home-read-only', 'Home · read-only', typicalLists, { readOnly: true }),
+  homeScene('home-create', 'Home · new list', typicalLists, { overlay: createList() }),
+  homeScene('home-empty-create', 'Home · no lists, new list', noLists, {
+    overlay: createList(),
+  }),
   listScene('list-selected', 'List · selected', typicalLists),
   listScene('list-unselected', 'List · unselected', typicalLists, { selectedId: null }),
   listScene('list-empty', 'List · empty', emptyList),
@@ -288,6 +353,10 @@ const records = [
   listScene('list-many-cards', 'List · many cards', manyCards),
   listScene('list-many-lists', 'List · many lists', manyLists),
   listScene('list-read-only', 'List · read-only', typicalLists, { readOnly: true }),
+  listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
+  listScene('list-rename', 'List · rename list', typicalLists, {
+    overlay: renameList(typicalLists[0].name),
+  }),
   listScene('list-delete-confirm', 'List · delete confirmation', typicalLists, {
     overlay: deleteConfirm(typicalLists[0].name),
   }),

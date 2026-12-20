@@ -3,9 +3,9 @@
   right. Home, List and Settings wrap their content in it.
   Receives `lists` (all lists, in display order) and `selectedId` (id of the
   selected list, or null) and passes both to the Sidebar unchanged. Emits
-  `select` (id of the clicked list), `delete` (id of the list whose "×" was
-  clicked), `home` and `settings` (no parameter), each forwarded from the
-  Sidebar with the same payload. Holds no state of its own.
+  `select` (id of the clicked list), `menu` (id of the right-clicked list),
+  `home` and `settings` (no parameter), each forwarded from the Sidebar with
+  the same payload. Holds no state of its own.
   The content arrives through the default slot and decides by itself what
   scrolls inside it; the layout scrolls nothing.
   Counterpart in the GUI: a helper in gui/src/screens.rs.
@@ -21,7 +21,7 @@ defineProps({
   selectedId: { type: Number, default: null },
 });
 
-const emit = defineEmits(['select', 'delete', 'home', 'settings']);
+const emit = defineEmits(['select', 'menu', 'home', 'settings']);
 </script>
 
 <template>
@@ -31,7 +31,7 @@ const emit = defineEmits(['select', 'delete', 'home', 'settings']);
         :lists="lists"
         :selected-id="selectedId"
         @select="emit('select', $event)"
-        @delete="emit('delete', $event)"
+        @menu="emit('menu', $event)"
         @home="emit('home')"
         @settings="emit('settings')"
       />
