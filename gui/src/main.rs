@@ -2,11 +2,6 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/gui-list-view
-// todo(screens/list): Show the sidebar with other lists and the main view of the selected list.
-// todo(widgets/table): Show the selected list's items in a table, borrowing data from App.
-// todo(screens/list): Show an empty state when no list is selected.
-
 // Branch: feat/gui-confirm-dialog
 // todo(overlays/confirm): Add a confirmation dialog with a message and confirm/cancel buttons.
 // todo(app): Store the pending action in App; the dialog never knows what it controls.
