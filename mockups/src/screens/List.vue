@@ -3,8 +3,8 @@
   on the right the name of the selected list above its kanban board (Table).
   Built on SidebarLayout.
   Receives `lists` (all lists, in display order) and `selectedId` (id of the
-  selected list, or null). Emits `select` (id of the clicked list), `delete` (id
-  of the list whose "×" was clicked), `home` and `settings` (no parameter), each
+  selected list, or null). Emits `select` (id of the clicked list), `menu` (id
+  of the right-clicked list), `home` and `settings` (no parameter), each
   forwarded from SidebarLayout unchanged. The screen has no state of its own:
   the parent decides what is selected.
   The screen finds the selected list by `selectedId` in `lists`. When nothing is
@@ -34,7 +34,7 @@ const props = defineProps({
   readOnly: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['select', 'delete', 'home', 'settings']);
+const emit = defineEmits(['select', 'menu', 'home', 'settings']);
 
 /** The list whose id is `selectedId`, or null when there is none. */
 const selectedList = computed(() => props.lists.find((list) => list.id === props.selectedId) ?? null);
@@ -45,7 +45,7 @@ const selectedList = computed(() => props.lists.find((list) => list.id === props
     :lists="lists"
     :selected-id="selectedId"
     @select="emit('select', $event)"
-    @delete="emit('delete', $event)"
+    @menu="emit('menu', $event)"
     @home="emit('home')"
     @settings="emit('settings')"
   >

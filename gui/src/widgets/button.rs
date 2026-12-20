@@ -1,0 +1,42 @@
+// Copyright (c) 2026 naxemis
+// AGPL 3.0
+
+//! The shared button with a text label, from `mockups/src/widgets/Button.vue`.
+
+use iced::widget::{button, text};
+use iced::{Element, Length};
+
+use crate::style::{self, Palette};
+
+/// The look of a button.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Variant {
+    Primary,
+    Secondary,
+}
+
+/// A button that emits `on_press`. With `fill` it takes the full width of its
+/// parent and the label is aligned to the left.
+pub(crate) fn view<'a, Message: Clone + 'a>(
+    palette: Palette,
+    variant: Variant,
+    label: &'a str,
+    fill: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let label = text(label)
+        .size(style::FONT_SIZE_BODY)
+        .wrapping(text::Wrapping::None);
+
+    let width = if fill { Length::Fill } else { Length::Shrink };
+
+    button(label)
+        .width(width)
+        .padding([style::BUTTON_PADDING_Y, style::BUTTON_PADDING_X])
+        .style(move |_theme, status| match variant {
+            Variant::Primary => style::button::primary(palette, status),
+            Variant::Secondary => style::button::secondary(palette, status),
+        })
+        .on_press(on_press)
+        .into()
+}

@@ -13,6 +13,8 @@
   The "Contrast" section shows the WCAG contrast ratio of the hand-picked
   foreground/background pairs in `contrastPairs`; a pair with an alpha value is
   not measured. A theme can override the minimum ratios in `themeMinimums`.
+  The danger button text is also measured on the panel and the selected row,
+  because a dangerous ContextMenu item uses it there.
 -->
 
 <script setup>
@@ -85,6 +87,8 @@ const contrastPairs = [
   { foreground: "--color-primary-button-text", background: "--color-primary-button", minimum: 4.5, kind: "text" },
   { foreground: "--color-primary-button-text", background: "--color-primary-button-hover", minimum: 4.5, kind: "text" },
   { foreground: "--color-danger-button-text", background: "--color-danger-button", minimum: 4.5, kind: "text" },
+  { foreground: "--color-danger-button-text", background: "--color-panel", minimum: 4.5, kind: "text" },
+  { foreground: "--color-danger-button-text", background: "--color-row-selected", minimum: 4.5, kind: "text" },
   { foreground: "--color-secondary-button-text", background: "--color-panel", minimum: 4.5, kind: "text" },
   { foreground: "--color-toast-title", background: "--color-panel", minimum: 4.5, kind: "text" },
   { foreground: "--color-read-only", background: "--color-window", minimum: 4.5, kind: "text" },
@@ -224,10 +228,10 @@ const contrastRows = computed(() => {
 
     <section class="section">
       <h2 class="heading">Text sizes</h2>
-      <div class="text-sample caption">--font-size-caption: The quick brown fox</div>
-      <div class="text-sample body">--font-size-body: The quick brown fox</div>
-      <div class="text-sample dialog-title">--font-size-dialog-title: The quick brown fox</div>
-      <div class="text-sample screen-title">--font-size-screen-title: The quick brown fox</div>
+      <div class="text-sample caption">--font-size-caption: Pack my box with five dozen jugs</div>
+      <div class="text-sample body">--font-size-body: Pack my box with five dozen jugs</div>
+      <div class="text-sample dialog-title">--font-size-dialog-title: Pack my box with five dozen jugs</div>
+      <div class="text-sample screen-title">--font-size-screen-title: Pack my box with five dozen jugs</div>
     </section>
 
     <section class="section">

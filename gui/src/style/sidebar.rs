@@ -7,14 +7,12 @@
 //! The rest of the sidebar uses styles from other modules:
 //!
 //! - the background: `style::container::sidebar`;
-//! - the "Home" and "Settings" buttons, and the "×" button of a row:
-//!   `style::button::secondary`.
+//! - the "Home" and "Settings" buttons: `style::button::secondary`.
 //!
 //! These belong to the layout, not the style, and are not handled here:
 //!
 //! - the row height: `ROW_HEIGHT`;
-//! - the row padding: `ROW_PADDING_X` on the left and none on the right, because
-//!   the "×" button brings its own;
+//! - the row padding: `ROW_PADDING_X` on the left and on the right;
 //! - clipping the list name without an ellipsis;
 //! - the scrolling area of the lists;
 //! - `SIDEBAR_PADDING` and `SIDEBAR_ITEM_GAP`.
@@ -26,16 +24,12 @@ use iced::{
 
 use super::{Palette, ROW_RADIUS};
 
-/// A list row: `.row` in `Sidebar.vue`, a button that holds the list name and a
-/// "×" button.
+/// A list row: `.row` in `Sidebar.vue`, a button that holds the list name.
 ///
 /// A selected row has the `row_selected` background in every status, so
 /// selection wins over hover. An unselected row has no background, and the
 /// `row_hover` one on hover. `Pressed` looks like `Hovered`, and `Disabled`
 /// looks like `Active`.
-///
-/// The row is `Hovered` also while the cursor is over its "×" button, which
-/// matches `.row:hover` in CSS.
 ///
 /// # Example
 ///
