@@ -80,8 +80,6 @@ pub const BUTTON_GAP: f32 = 8.0;
 pub const DROPDOWN_WIDTH: f32 = 200.0;
 /// Between the dropdown value and its arrow.
 pub const DROPDOWN_HANDLE_GAP: f32 = 8.0;
-/// Width of the list name form on Home.
-pub const LIST_FORM_WIDTH: f32 = 240.0;
 /// Width of the context menu.
 pub const CONTEXT_MENU_WIDTH: f32 = 160.0;
 /// Inside the context menu.
@@ -622,7 +620,6 @@ mod tests {
             ("--button-gap", Number(BUTTON_GAP)),
             ("--dropdown-width", Number(DROPDOWN_WIDTH)),
             ("--dropdown-handle-gap", Number(DROPDOWN_HANDLE_GAP)),
-            ("--list-form-width", Number(LIST_FORM_WIDTH)),
             ("--context-menu-width", Number(CONTEXT_MENU_WIDTH)),
             ("--context-menu-padding", Number(CONTEXT_MENU_PADDING)),
             ("--dialog-width", Number(DIALOG_WIDTH)),

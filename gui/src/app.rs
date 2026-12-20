@@ -10,7 +10,7 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-use crate::overlays::context_menu;
+use crate::overlays::{context_menu, list_name};
 use crate::screens::{home, settings, sidebar_layout};
 use crate::style::{self, ThemeId};
 
@@ -172,12 +172,11 @@ impl App {
                 Task::none()
             }
             Message::CreateListRequested => {
-                self.current_screen = Screen::Home;
                 self.list_form = Some(ListForm {
                     mode: ListFormMode::Create,
                     name: String::new(),
                 });
-                operation::focus(home::LIST_NAME_ID)
+                operation::focus(list_name::LIST_NAME_ID)
             }
             Message::RenameListRequested(list_id) => self.request_list_rename(list_id),
             Message::ListNameChanged(name) => {
@@ -212,13 +211,13 @@ impl App {
             .into()
     }
 
-    /// The current screen with the open menu over it.
+    /// The current screen with the open menu and the list name dialog over it.
     fn window_content<'a>(&'a self, lists: &'a ListManager) -> Element<'a, Message> {
         let palette = self.theme.palette();
 
         let screen = match self.current_screen {
             Screen::Welcome => text("todify").into(),
-            Screen::Home => home::view(palette, lists, self.list_form.as_ref()),
+            Screen::Home => home::view(palette, lists),
             Screen::List => sidebar_layout(
                 palette,
                 lists,
@@ -241,6 +240,11 @@ impl App {
             ));
         }
 
+        // The dialog is the last layer, so it covers the menu too.
+        if let Some(form) = &self.list_form {
+            layers = layers.push(list_name::view(palette, form));
+        }
+
         mouse_area(layers).on_move(Message::CursorMoved).into()
     }
 
@@ -255,13 +259,12 @@ impl App {
             return Task::none();
         };
 
-        self.current_screen = Screen::Home;
         self.list_form = Some(ListForm {
             mode: ListFormMode::Rename(list_id),
             name: list.get_name().to_owned(),
         });
 
-        operation::focus(home::LIST_NAME_ID)
+        operation::focus(list_name::LIST_NAME_ID)
     }
 
     fn submit_list_form(&mut self) {

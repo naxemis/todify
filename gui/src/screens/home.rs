@@ -3,24 +3,18 @@
 
 //! The Home screen, from `mockups/src/screens/Home.vue`.
 
-use iced::widget::{column, container, row, text, text_input};
-use iced::{Element, Length, alignment, widget};
+use iced::widget::{column, container, row, text};
+use iced::{Element, Length, alignment};
 use todify_core::managers::list_manager::ListManager;
 
-use crate::app::{ListForm, ListFormMode, Message};
+use crate::app::Message;
 use crate::screens::sidebar_layout;
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
 
-/// The name field of the list form, for the focus task.
-pub(crate) const LIST_NAME_ID: widget::Id = widget::Id::new("list-name");
-
-/// The header and, under it, the form, the hint or the empty state.
-pub(crate) fn view<'a>(
-    palette: Palette,
-    lists: &'a ListManager,
-    form: Option<&'a ListForm>,
-) -> Element<'a, Message> {
+/// The header and, under it, the hint or the empty state. Naming a list happens
+/// in the list name dialog, not here.
+pub(crate) fn view<'a>(palette: Palette, lists: &'a ListManager) -> Element<'a, Message> {
     let has_lists = !lists.get_all().is_empty();
 
     let title = text("Lists")
@@ -32,7 +26,7 @@ pub(crate) fn view<'a>(
         .spacing(style::SCREEN_HEADER_ITEM_GAP)
         .align_y(alignment::Vertical::Center);
 
-    if form.is_none() && has_lists {
+    if has_lists {
         header = header.push(button::view(
             palette,
             Variant::Primary,
@@ -42,10 +36,10 @@ pub(crate) fn view<'a>(
         ));
     }
 
-    let block = match form {
-        Some(form) => list_form(palette, form),
-        None if has_lists => hint(palette, lists),
-        None => empty_state(palette),
+    let block = if has_lists {
+        hint(palette, lists)
+    } else {
+        empty_state(palette)
     };
 
     let content = column![header, container(block).center(Length::Fill)]
@@ -54,54 +48,6 @@ pub(crate) fn view<'a>(
 
     // Home is not a list, so nothing is selected.
     sidebar_layout(palette, lists, None, content)
-}
-
-/// The form that names a new list or renames one.
-fn list_form<'a>(palette: Palette, form: &'a ListForm) -> Element<'a, Message> {
-    let (title, submit_label) = match form.mode {
-        ListFormMode::Create => ("New list", "Create"),
-        ListFormMode::Rename(_) => ("Rename list", "Rename"),
-    };
-
-    let title = text(title)
-        .size(style::FONT_SIZE_BODY)
-        .font(style::FONT_SEMIBOLD);
-
-    // `text_input` has no height, so the padding makes up the row height.
-    let line = style::FONT_SIZE_BODY * style::LINE_HEIGHT;
-    let padding_y = (style::ROW_HEIGHT - line) / 2.0;
-
-    let field = text_input("List name", &form.name)
-        .id(LIST_NAME_ID)
-        .size(style::FONT_SIZE_BODY)
-        .line_height(text::LineHeight::Relative(style::LINE_HEIGHT))
-        .padding([padding_y, style::ROW_PADDING_X + style::BORDER_WIDTH])
-        .style(move |_theme, status| style::text_field::standard(palette, status))
-        .on_input(Message::ListNameChanged)
-        .on_submit(Message::ListFormSubmitted);
-
-    let buttons = row![
-        button::view(
-            palette,
-            Variant::Secondary,
-            "Cancel",
-            false,
-            Message::ListFormCancelled
-        ),
-        button::view(
-            palette,
-            Variant::Primary,
-            submit_label,
-            false,
-            Message::ListFormSubmitted
-        ),
-    ]
-    .spacing(style::BUTTON_GAP);
-
-    column![title, field, container(buttons).align_right(Length::Fill)]
-        .spacing(style::EMPTY_STATE_GAP)
-        .width(style::LIST_FORM_WIDTH)
-        .into()
 }
 
 /// Tells the user to pick a list, with a summary of all lists.

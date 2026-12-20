@@ -8,7 +8,6 @@
 // todo(screens/list): Show an empty state when no list is selected.
 
 // Branch: feat/gui-confirm-dialog
-// todo(overlays/dialog): Add a shared dialog frame (title, body, button row) that returns only the user's choice.
 // todo(overlays/confirm): Add a confirmation dialog with a message and confirm/cancel buttons.
 // todo(app): Store the pending action in App; the dialog never knows what it controls.
 // todo(overlays/context_menu): Add a "Delete" item to the list menu that asks for confirmation first.
