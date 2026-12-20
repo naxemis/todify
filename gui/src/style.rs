@@ -27,10 +27,12 @@
 
 pub mod button;
 pub mod container;
+pub mod context_menu;
 pub mod dropdown;
 pub mod scrollable;
 pub mod sidebar;
 pub mod text;
+pub mod text_field;
 
 use iced::{Color, Font, Shadow, Vector, color, font::Weight};
 
