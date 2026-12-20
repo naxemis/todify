@@ -22,7 +22,11 @@ pub enum Message {
     CursorMoved(Point),
     ListMenuOpened(u16),
     ListMenuClosed,
-    // todo(app/message): Add form messages: CreateListRequested, RenameListRequested (list ID), ListNameChanged (text), ListFormSubmitted, ListFormCancelled. (#11)
+    CreateListRequested,
+    RenameListRequested(u16),
+    ListNameChanged(String),
+    ListFormSubmitted,
+    ListFormCancelled,
 }
 
 #[allow(dead_code)]
@@ -44,7 +48,17 @@ enum Error {
     ListsLoadFailed(Arc<StorageError>),
 }
 
-// todo(app/form): Add a type for the list form: its mode (create, or rename with a list ID) and the typed name. The home screen reads it, so the fields must be visible outside this file. (#6)
+pub(crate) enum ListFormMode {
+    Create,
+    /// Holds the ID of the renamed list.
+    Rename(u16),
+}
+
+pub(crate) struct ListForm {
+    pub(crate) mode: ListFormMode,
+    pub(crate) name: String,
+}
+
 // The menu view does not exist yet, so nothing reads the fields.
 #[allow(dead_code)]
 pub(crate) struct ListMenu {
@@ -61,9 +75,9 @@ pub struct App {
     current_error: Option<Error>,
     selected_list: Option<u16>,
     theme: ThemeId,
+    list_form: Option<ListForm>,
     cursor_position: Point,
     list_menu: Option<ListMenu>,
-    // todo(app): Add fields for the selected list ID, theme, list form, cursor position and open list menu. The selected list, form and menu are optional. (#8)
 }
 
 impl App {
@@ -85,22 +99,15 @@ impl App {
                 current_error: None,
                 selected_list: None,
                 theme: ThemeId::default(),
+                list_form: None,
                 cursor_position: Point::ORIGIN,
                 list_menu: None,
-                // todo(app): Set the initial values: default theme, cursor at the origin, the rest empty. (#9)
             },
             load_lists_task,
         )
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        // todo(app/update): HomeOpened shows Home and clears the selected list and the form. (#13)
-        // todo(app/update): SettingsOpened shows Settings and closes the form. (#14)
-        // todo(app/update): ListSelected stores the list ID, shows List and closes the form. (#15)
-        // todo(app/update): CreateListRequested shows Home with an empty form. (#18)
-        // todo(app/update): RenameListRequested closes the menu and shows Home with the current list name in the form. If the list does not exist, only close the menu. (#19)
-        // todo(app/update): ListNameChanged replaces the name in the form. ListFormCancelled closes the form. (#20)
-        // todo(app/update): ListFormSubmitted adds or renames a list. Close the form on success and keep it open on an error. Do nothing without lists or a form. (#21)
         // todo(app/update): Once the views exist, focus the name field after CreateListRequested and RenameListRequested. (#25)
         match message {
             Message::ListsLoaded(Ok(load_outcome)) => match load_outcome {
@@ -136,15 +143,18 @@ impl App {
             Message::HomeOpened => {
                 self.current_screen = Screen::Home;
                 self.selected_list = None;
+                self.list_form = None;
                 Task::none()
             }
             Message::SettingsOpened => {
                 self.current_screen = Screen::Settings;
+                self.list_form = None;
                 Task::none()
             }
             Message::ListSelected(list_id) => {
                 self.selected_list = Some(list_id);
                 self.current_screen = Screen::List;
+                self.list_form = None;
                 Task::none()
             }
             Message::CursorMoved(position) => {
@@ -162,6 +172,32 @@ impl App {
                 self.list_menu = None;
                 Task::none()
             }
+            Message::CreateListRequested => {
+                self.current_screen = Screen::Home;
+                self.list_form = Some(ListForm {
+                    mode: ListFormMode::Create,
+                    name: String::new(),
+                });
+                Task::none()
+            }
+            Message::RenameListRequested(list_id) => {
+                self.request_list_rename(list_id);
+                Task::none()
+            }
+            Message::ListNameChanged(name) => {
+                if let Some(form) = &mut self.list_form {
+                    form.name = name;
+                }
+                Task::none()
+            }
+            Message::ListFormSubmitted => {
+                self.submit_list_form();
+                Task::none()
+            }
+            Message::ListFormCancelled => {
+                self.list_form = None;
+                Task::none()
+            }
         }
     }
 
@@ -170,6 +206,40 @@ impl App {
         // todo(app/view): Wrap everything in a full-size container with style::container::window. While lists are None, show only this container. (#23)
         // todo(app/view): Stack the open menu with a Rename item on top of the screen, and emit CursorMoved from a mouse_area around the whole window. (#24)
         iced::widget::text("todify").into()
+    }
+
+    fn request_list_rename(&mut self, list_id: u16) {
+        self.list_menu = None;
+
+        let Some(list) = self
+            .lists
+            .as_ref()
+            .and_then(|lists| lists.get_by_id(list_id))
+        else {
+            return;
+        };
+
+        self.current_screen = Screen::Home;
+        self.list_form = Some(ListForm {
+            mode: ListFormMode::Rename(list_id),
+            name: list.get_name().to_owned(),
+        });
+    }
+
+    fn submit_list_form(&mut self) {
+        let (Some(lists), Some(form)) = (&mut self.lists, &self.list_form) else {
+            return;
+        };
+
+        let result = match form.mode {
+            ListFormMode::Create => lists.add(&form.name).map(|_| ()),
+            ListFormMode::Rename(list_id) => lists.rename(list_id, &form.name),
+        };
+
+        // On an error the form stays open, so the typed name is not lost.
+        if result.is_ok() {
+            self.list_form = None;
+        }
     }
 
     fn startup_snapshot_task(&self, list_manager: ListManager) -> Task<Message> {
