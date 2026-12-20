@@ -80,6 +80,7 @@ impl ListManager {
     }
 
     // todo(core/list_manager): Add a public method that returns all lists, ordered by ID. Test an empty manager and the order after removing a middle list. (#1)
+    /// Returns all lists, ordered by ID.
     pub fn get_all(&self) -> Vec<&List> {
         self.lists.values().collect()
     }
