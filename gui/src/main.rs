@@ -3,7 +3,6 @@
 
 // MVP:
 // Branch: feat/gui-sidebar
-// todo(app): Start on the Home screen instead of Welcome.
 // todo(widgets/sidebar): Show all lists and emit a Message on selection.
 // todo(app): Store the selected list in App, not in the List screen variant, so it survives navigation.
 // todo(screens/home): Add list selection and create/rename of lists.

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-use crate::app::Screen::Welcome;
 use iced::{Element, Task};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -58,7 +57,7 @@ impl App {
         (
             Self {
                 local_storage,
-                current_screen: Welcome,
+                current_screen: Screen::Home,
                 lists: None,
                 warnings: Vec::new(),
                 current_error: None,
