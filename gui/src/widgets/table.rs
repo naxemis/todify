@@ -4,9 +4,6 @@
 //! The table of a list, from `mockups/src/widgets/Table.vue`: a kanban board with
 //! the columns side by side. It only displays the list and emits no messages.
 
-// todo(screens/list): Remove this once `view` is called from the list screen.
-#![expect(dead_code)]
-
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Length, alignment, widget::text::Wrapping};
 use todify_core::models::card::Card;
