@@ -1,13 +1,6 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-// MVP:
-// Branch: feat/gui-error-dialog
-// todo(overlays/error): Add an error dialog with a message and caller-given buttons (load errors, save failures).
-// todo(overlays/error): Add the load error variant with retry and close buttons.
-// todo(app/load): On a load error, load lists again on retry, or close the application on close.
-// todo(app/storage): Show an error dialog instead of panicking when LocalStorage::new fails.
-
 // Full Release:
 // Sections and branches will be planned after the MVP is done.
 // todo(screens/welcome): Add the welcome screen state, messages and view.
