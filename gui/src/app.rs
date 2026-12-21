@@ -14,9 +14,12 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-use crate::overlays::{card_form, column_name, confirm, context_menu, list_name, unsaved_changes};
+use crate::overlays::{
+    card_form, column_name, confirm, context_menu, error, list_name, unsaved_changes,
+};
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
+use crate::widgets::button::Variant;
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -36,6 +39,10 @@ pub enum Message {
     ChangesDiscarded,
     /// The user chose to save the changes and then close the window.
     SaveAndCloseRequested,
+    /// The user closed the error dialog; unsaved changes stay unsaved.
+    ErrorDismissed,
+    /// The user asked to repeat what failed, from the error dialog.
+    ErrorRetryRequested,
     /// The user went to Home; this clears the selected list.
     HomeOpened,
     /// The user opened Settings.
@@ -411,11 +418,10 @@ impl App {
             Message::ListsSaved(Err(error)) => {
                 self.save_in_progress = false;
                 self.dirty = true;
-                // todo(overlays/error): The error dialog shows this error with
-                // a retry button.
-                // No automatic retry: a lasting failure would loop forever.
-                self.current_error = Some(Error::ListsSaveFailed(error));
 
+                // The question about unsaved changes, when there is one, is
+                // the only place that tells about the failure: an error kept
+                // here would show a second dialog after "Cancel".
                 // `take`, so a later successful save does not close the window
                 // unexpectedly.
                 if let Some(window_id) = self.pending_close.take() {
@@ -423,8 +429,13 @@ impl App {
                         window_id,
                         save_failed: true,
                     });
+                    self.current_error = None;
                 } else if let Some(question) = &mut self.close_question {
                     question.save_failed = true;
+                    self.current_error = None;
+                } else {
+                    // No automatic retry: a lasting failure would loop forever.
+                    self.current_error = Some(Error::ListsSaveFailed(error));
                 }
 
                 Task::none()
@@ -470,6 +481,20 @@ impl App {
                 // waits for that one.
                 self.save_lists_task()
             }
+            Message::ErrorDismissed => {
+                self.current_error = None;
+                Task::none()
+            }
+            // `take` closes the dialog; a new failure opens it again.
+            Message::ErrorRetryRequested => match self.current_error.take() {
+                Some(Error::ListsSaveFailed(_)) => self.save_lists_task(),
+                // No load retry yet, so the error is put back.
+                Some(load_error @ Error::ListsLoadFailed(_)) => {
+                    self.current_error = Some(load_error);
+                    Task::none()
+                }
+                None => Task::none(),
+            },
             Message::HomeOpened => {
                 self.current_screen = Screen::Home;
                 self.selected_list = None;
@@ -800,6 +825,11 @@ impl App {
             ));
         }
 
+        // Above the confirm dialog: a failed save must not stay hidden.
+        if let Some(layer) = self.error_layer() {
+            layers = layers.push(layer);
+        }
+
         // The last layer: the window is about to close, so this comes first.
         if let Some(question) = &self.close_question {
             layers = layers.push(unsaved_changes::view(
@@ -812,6 +842,27 @@ impl App {
         }
 
         mouse_area(layers).on_move(Message::CursorMoved).into()
+    }
+
+    /// The error dialog for the current error, as a layer of the window.
+    /// `None` without an error, and for a load error, which has no dialog yet.
+    fn error_layer(&self) -> Option<Element<'_, Message>> {
+        let palette = self.theme.palette();
+
+        match self.current_error.as_ref()? {
+            Error::ListsSaveFailed(storage_error) => Some(error::view(
+                palette,
+                "Could not save lists",
+                "Your changes are still here. Retry now, or dismiss and keep working; \
+                 the next save will try again.",
+                Some(error_detail(storage_error)),
+                [
+                    ("Dismiss", Variant::Secondary, Message::ErrorDismissed),
+                    ("Retry", Variant::Primary, Message::ErrorRetryRequested),
+                ],
+            )),
+            Error::ListsLoadFailed(_) => None,
+        }
     }
 
     /// Closes the context menu and opens the list name dialog with the
@@ -1294,6 +1345,28 @@ fn shortcut_message(event: Event, _status: event::Status, _window: window::Id) -
     is_save.then_some(Message::SaveRequested)
 }
 
+/// The technical detail of `error`, shown under the message of the error
+/// dialog.
+// Full Release (app/errors): these texts move to the message catalog.
+fn error_detail(error: &StorageError) -> String {
+    match error {
+        StorageError::Io { path, source } => format!("{}: {source}", path.display()),
+        StorageError::Serialization { source } | StorageError::Deserialization { source } => {
+            source.to_string()
+        }
+        StorageError::DataDirectoryNotFound => {
+            "The system data folder could not be found.".to_owned()
+        }
+        StorageError::UnsupportedFormatVersion {
+            path,
+            version_found,
+        } => format!(
+            "{}: format version {version_found} is not supported",
+            path.display()
+        ),
+    }
+}
+
 /// The title and the message of the confirm dialog for `action`. Each action
 /// words its own message, because what is lost with it differs. `None` when
 /// that list, column or card does not exist.
@@ -1347,6 +1420,7 @@ mod tests {
     use super::*;
     use iced::keyboard::key::{Code, Physical};
     use iced::keyboard::{Key, Location, Modifiers};
+    use std::io;
 
     /// The message for a press of the key `code` that types `letter`.
     fn press(letter: &str, code: Code, modifiers: Modifiers, repeat: bool) -> Option<Message> {
@@ -1389,5 +1463,36 @@ mod tests {
 
             assert!(message.is_none(), "{letter} {modifiers:?} {repeat}");
         }
+    }
+
+    #[test]
+    fn io_error_detail_has_the_path_and_the_system_message() {
+        let error = StorageError::Io {
+            path: PathBuf::from("lists.json"),
+            source: io::Error::other("Permission denied"),
+        };
+
+        assert_eq!(error_detail(&error), "lists.json: Permission denied");
+    }
+
+    #[test]
+    fn missing_data_directory_detail_says_so() {
+        assert_eq!(
+            error_detail(&StorageError::DataDirectoryNotFound),
+            "The system data folder could not be found."
+        );
+    }
+
+    #[test]
+    fn unsupported_version_detail_has_the_path_and_the_version() {
+        let error = StorageError::UnsupportedFormatVersion {
+            path: PathBuf::from("lists.json"),
+            version_found: 7,
+        };
+
+        assert_eq!(
+            error_detail(&error),
+            "lists.json: format version 7 is not supported"
+        );
     }
 }
