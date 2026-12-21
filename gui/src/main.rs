@@ -2,10 +2,6 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/gui-save
-// todo(app/save): Mark App dirty on data change.
-// todo(app/save): Save on Ctrl+S and on window close.
-
 // Branch: feat/gui-error-dialog
 // todo(overlays/error): Add an error dialog with a message and caller-given buttons (load errors, save failures).
 // todo(overlays/error): Add the load error variant with retry and close buttons.
@@ -41,7 +37,7 @@ pub mod widgets;
 
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
-        .title("Todify")
+        .title(App::title)
         .subscription(App::subscription)
         // Fonts from mockups/public/fonts, the mockups' --font-family.
         // Both weights are registered because Iced falls back silently.
@@ -49,5 +45,8 @@ fn main() -> iced::Result {
         .font(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"))
         .default_font(style::FONT_NORMAL)
         .window_size((style::FRAME_WIDTH, style::FRAME_HEIGHT))
+        // Iced would close the window before the app hears about it; every
+        // close is now up to `App`, which first asks about unsaved changes.
+        .exit_on_close_request(false)
         .run()
 }

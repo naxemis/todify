@@ -3,7 +3,8 @@
 
 use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
 use iced::{
-    Element, Event, Length, Point, Subscription, Task, Vector, event, mouse, touch, window,
+    Element, Event, Length, Point, Subscription, Task, Vector, event, keyboard, mouse, touch,
+    window,
 };
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-use crate::overlays::{card_form, column_name, confirm, context_menu, list_name};
+use crate::overlays::{card_form, column_name, confirm, context_menu, list_name, unsaved_changes};
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 
@@ -23,6 +24,18 @@ pub enum Message {
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
     /// The startup snapshot of the loaded lists was written.
     StartupSnapshotSaved(Result<(), Arc<StorageError>>),
+    /// The user pressed Ctrl+S, or Cmd+S on macOS.
+    SaveRequested,
+    /// A save of the lists ended.
+    ListsSaved(Result<(), Arc<StorageError>>),
+    /// The user asked to close the window; holds its ID.
+    CloseRequested(window::Id),
+    /// The user closed the question about unsaved changes; the window stays.
+    ClosingCancelled,
+    /// The user chose to close the window without saving the changes.
+    ChangesDiscarded,
+    /// The user chose to save the changes and then close the window.
+    SaveAndCloseRequested,
     /// The user went to Home; this clears the selected list.
     HomeOpened,
     /// The user opened Settings.
@@ -127,6 +140,8 @@ enum Warning {
 #[allow(dead_code)]
 enum Error {
     ListsLoadFailed(Arc<StorageError>),
+    /// The lists could not be saved; the changes are only in memory.
+    ListsSaveFailed(Arc<StorageError>),
 }
 
 /// What the list name dialog does when it is submitted.
@@ -225,6 +240,14 @@ pub(crate) enum PendingAction {
     },
 }
 
+/// The open question about unsaved changes, asked before the window closes.
+struct CloseQuestion {
+    /// The ID of the window to close.
+    window_id: window::Id,
+    /// Whether it is asked because a save failed.
+    save_failed: bool,
+}
+
 /// The dragged column or card, where it comes from and where it would be
 /// dropped. A drop place holds the final position of the dragged item, the one
 /// that core takes. `None` means that the cursor is outside the board, and then
@@ -257,6 +280,16 @@ pub struct App {
     local_storage: Arc<LocalStorage>,
     current_screen: Screen,
     lists: Option<ListManager>,
+    /// Whether the lists differ from the data last handed off for saving.
+    dirty: bool,
+    /// Whether a save is running. Only one may run at a time, because every
+    /// save writes the same temporary file.
+    save_in_progress: bool,
+    /// The ID of the window that the user asked to close and that waits for
+    /// the running save to end.
+    pending_close: Option<window::Id>,
+    /// The question about unsaved changes, when it is open.
+    close_question: Option<CloseQuestion>,
     warnings: Vec<Warning>,
     current_error: Option<Error>,
     /// The ID of the list shown on the List screen. It lives here, not in
@@ -299,6 +332,10 @@ impl App {
                 local_storage,
                 current_screen: Screen::Home,
                 lists: None,
+                dirty: false,
+                save_in_progress: false,
+                pending_close: None,
+                close_question: None,
                 warnings: Vec::new(),
                 current_error: None,
                 selected_list: None,
@@ -347,6 +384,91 @@ impl App {
             Message::StartupSnapshotSaved(Err(error)) => {
                 self.warnings.push(Warning::StartupSnapshotFailed(error));
                 Task::none()
+            }
+            Message::SaveRequested => self.save_lists_task(),
+            Message::ListsSaved(Ok(())) => {
+                self.save_in_progress = false;
+
+                if matches!(self.current_error, Some(Error::ListsSaveFailed(_))) {
+                    self.current_error = None;
+                }
+
+                // An open question about unsaved changes is out of date: they
+                // are saved now, or the rest is saved right below.
+                self.close_question = None;
+
+                // The lists changed while this save ran, so they are saved
+                // again, and a waiting close waits for that save.
+                if self.dirty {
+                    return self.save_lists_task();
+                }
+
+                match self.pending_close.take() {
+                    Some(window_id) => window::close(window_id),
+                    None => Task::none(),
+                }
+            }
+            Message::ListsSaved(Err(error)) => {
+                self.save_in_progress = false;
+                self.dirty = true;
+                // todo(overlays/error): The error dialog shows this error with
+                // a retry button.
+                // No automatic retry: a lasting failure would loop forever.
+                self.current_error = Some(Error::ListsSaveFailed(error));
+
+                // `take`, so a later successful save does not close the window
+                // unexpectedly.
+                if let Some(window_id) = self.pending_close.take() {
+                    self.close_question = Some(CloseQuestion {
+                        window_id,
+                        save_failed: true,
+                    });
+                } else if let Some(question) = &mut self.close_question {
+                    question.save_failed = true;
+                }
+
+                Task::none()
+            }
+            Message::CloseRequested(window_id) => {
+                // The open question already waits for the user's answer.
+                if self.close_question.is_some() {
+                    return Task::none();
+                }
+
+                // A running save goes first, also with newer changes: its
+                // result decides whether to close, save again or ask.
+                if self.save_in_progress {
+                    self.pending_close = Some(window_id);
+                } else if self.dirty {
+                    self.close_question = Some(CloseQuestion {
+                        window_id,
+                        save_failed: false,
+                    });
+                } else {
+                    // Also the case of lists that are not loaded: they cannot
+                    // change.
+                    return window::close(window_id);
+                }
+
+                Task::none()
+            }
+            Message::ClosingCancelled => {
+                self.close_question = None;
+                Task::none()
+            }
+            Message::ChangesDiscarded => match self.close_question.take() {
+                Some(question) => window::close(question.window_id),
+                None => Task::none(),
+            },
+            Message::SaveAndCloseRequested => {
+                let Some(question) = self.close_question.take() else {
+                    return Task::none();
+                };
+
+                self.pending_close = Some(question.window_id);
+                // Does nothing when a save is already running; the window then
+                // waits for that one.
+                self.save_lists_task()
             }
             Message::HomeOpened => {
                 self.current_screen = Screen::Home;
@@ -539,12 +661,32 @@ impl App {
         }
     }
 
-    /// The events that no widget reports. A release comes from here, not from a
-    /// `mouse_area`, which stays silent when the cursor is outside it, also
-    /// outside the window. It listens without a drag too: a quick click can
-    /// press and release before a new subscription starts.
+    /// The title of the window: the app name and, when there is something to
+    /// tell, the save status. A running save goes first, also with newer
+    /// changes: they are saved right after it.
+    pub fn title(&self) -> String {
+        let title = if self.save_in_progress {
+            "Todify | Saving..."
+        } else if self.dirty {
+            "Todify | Unsaved"
+        } else {
+            "Todify"
+        };
+
+        title.to_owned()
+    }
+
+    /// The events that no widget reports: the release that ends a drag, the
+    /// keyboard shortcuts and the request to close the window. A release comes
+    /// from here, not from a `mouse_area`, which stays silent when the cursor
+    /// is outside it, also outside the window. It listens without a drag too:
+    /// a quick click can press and release before a new subscription starts.
     pub fn subscription(&self) -> Subscription<Message> {
-        event::listen_with(release_message)
+        Subscription::batch([
+            event::listen_with(release_message),
+            event::listen_with(shortcut_message),
+            window::close_requests().map(Message::CloseRequested),
+        ])
     }
 
     pub fn view(&self) -> Element<'_, Message> {
@@ -642,8 +784,8 @@ impl App {
             layers = layers.push(card_form::view(palette, form));
         }
 
-        // The confirm dialog is the last layer: it asks about an action that
-        // cannot be undone, so nothing may cover it or take clicks past it.
+        // The confirm dialog is above the forms: it asks about an action that
+        // cannot be undone, so they may not cover it or take clicks past it.
         if let Some(action) = &self.pending_action
             && let Some((title, message)) = confirmation_text(lists, action)
         {
@@ -655,6 +797,17 @@ impl App {
                 true,
                 Message::PendingActionConfirmed,
                 Message::PendingActionCancelled,
+            ));
+        }
+
+        // The last layer: the window is about to close, so this comes first.
+        if let Some(question) = &self.close_question {
+            layers = layers.push(unsaved_changes::view(
+                palette,
+                question.save_failed,
+                Message::ClosingCancelled,
+                Message::ChangesDiscarded,
+                Message::SaveAndCloseRequested,
             ));
         }
 
@@ -697,6 +850,7 @@ impl App {
 
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
+            self.dirty = true;
             self.list_form = None;
         }
     }
@@ -745,7 +899,7 @@ impl App {
 
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
-            // todo(app/save): Mark App dirty here.
+            self.dirty = true;
             self.column_form = None;
         }
     }
@@ -803,8 +957,9 @@ impl App {
             return;
         };
 
-        // todo(app/save): Mark App dirty here. Not after the description: the
-        // name is already stored, also when the description then fails.
+        // Not after the description: the name is already stored, also when the
+        // description then fails.
+        self.dirty = true;
 
         // The card exists from here on. If the description fails, the dialog
         // stays open with its texts, and because it now edits that card,
@@ -839,19 +994,23 @@ impl App {
 
         match action {
             PendingAction::DeleteList(list_id) => {
-                // todo(app/save): Mark App dirty here.
                 // Full Release (app/mode): skip in read-only mode.
-                if lists.remove(list_id).is_some() && self.selected_list == Some(list_id) {
-                    self.selected_list = None;
+                if lists.remove(list_id).is_some() {
+                    self.dirty = true;
+
+                    if self.selected_list == Some(list_id) {
+                        self.selected_list = None;
+                    }
                 }
             }
             PendingAction::DeleteColumn { list_id, column_id } => {
-                // todo(app/save): Mark App dirty here.
                 // Full Release (app/mode): skip in read-only mode.
-                if let Some(list) = lists.get_mut_by_id(list_id) {
-                    // The only error is a missing column, and then there is
-                    // nothing to delete.
-                    let _ = list.remove_column(column_id);
+                // The only error is a missing column, and then there is
+                // nothing to delete.
+                if let Some(list) = lists.get_mut_by_id(list_id)
+                    && list.remove_column(column_id).is_ok()
+                {
+                    self.dirty = true;
                 }
             }
             PendingAction::DeleteCard {
@@ -859,12 +1018,13 @@ impl App {
                 column_id,
                 card_id,
             } => {
-                // todo(app/save): Mark App dirty here.
                 // Full Release (app/mode): skip in read-only mode.
-                if let Some(list) = lists.get_mut_by_id(list_id) {
-                    // `None` means a missing column or card, and then there is
-                    // nothing to delete.
-                    list.remove_card(column_id, card_id);
+                // `None` means a missing column or card, and then there is
+                // nothing to delete.
+                if let Some(list) = lists.get_mut_by_id(list_id)
+                    && list.remove_card(column_id, card_id).is_some()
+                {
+                    self.dirty = true;
                 }
             }
         }
@@ -962,8 +1122,9 @@ impl App {
     }
 
     /// Ends the drag and moves the dragged column or card to its drop place.
-    /// Without a drag or a drop place, or when the list, the column or the card
-    /// no longer exists, nothing moves.
+    /// Without a drag or a drop place, when the drop place is the item's own
+    /// place, or when the list, the column or the card no longer exists, nothing
+    /// moves.
     fn finish_drag(&mut self) {
         // `take` empties the field, so the drag cannot be finished twice.
         let Some(drag) = self.drag.take() else {
@@ -986,6 +1147,15 @@ impl App {
                     return;
                 };
 
+                // A drop on the own place, such as after a plain click, is not
+                // a change.
+                if list
+                    .get_column_by_id(column_id)
+                    .is_some_and(|column| column.get_place() == drop_index)
+                {
+                    return;
+                }
+
                 list.move_column_to(column_id, drop_index).is_ok()
             }
             Drag::Card {
@@ -997,6 +1167,16 @@ impl App {
                 let Some(list) = lists.get_mut_by_id(list_id) else {
                     return;
                 };
+
+                // A drop on the own place, such as after a plain click, is not
+                // a change.
+                if column_id == target_column_id
+                    && list
+                        .get_card_by_id(column_id, card_id)
+                        .is_some_and(|card| card.get_place() == target_place)
+                {
+                    return;
+                }
 
                 // The returned card ID is not needed: the GUI does not keep it.
                 list.move_card_to_column(column_id, card_id, target_column_id, target_place)
@@ -1011,9 +1191,7 @@ impl App {
         };
 
         if moved {
-            // todo(app/save): Mark App dirty here. A drop on the item's own
-            // place, such as after a plain click, gets here too and changes
-            // nothing.
+            self.dirty = true;
             // Full Release (app/mode): the mockup says that dragging does not
             // depend on read-only; the working mode decides whether the item
             // may move.
@@ -1030,6 +1208,36 @@ impl App {
                     .map_err(Arc::new)
             },
             Message::StartupSnapshotSaved,
+        )
+    }
+
+    /// Starts saving the lists in the background; the only way to
+    /// `save_lists`. Does nothing when the lists are not loaded, when nothing
+    /// changed or when a save is already running.
+    fn save_lists_task(&mut self) -> Task<Message> {
+        // Full Release (app/mode): no save in read-only mode.
+        // Without changes, a save would only overwrite the presave copy with
+        // the same data.
+        if !self.dirty || self.save_in_progress {
+            return Task::none();
+        }
+
+        // Not loaded: saving could overwrite a file that failed to load.
+        let Some(lists) = &self.lists else {
+            return Task::none();
+        };
+
+        let list_manager = lists.clone();
+        let storage_clone = Arc::clone(&self.local_storage);
+
+        // Cleared now, not after the save: a change made while the save runs
+        // sets it again, so that change is not lost.
+        self.dirty = false;
+        self.save_in_progress = true;
+
+        Task::perform(
+            async move { storage_clone.save_lists(&list_manager).map_err(Arc::new) },
+            Message::ListsSaved,
         )
     }
 }
@@ -1056,6 +1264,34 @@ fn release_message(event: Event, _status: event::Status, _window: window::Id) ->
             | Event::Touch(touch::Event::FingerLifted { .. })
     )
     .then_some(Message::DragReleased)
+}
+
+/// [`Message::SaveRequested`] when `event` presses Ctrl+S, or Cmd+S on macOS.
+/// A held key saves once. The status is ignored, so the shortcut also works
+/// while a text field has the focus.
+fn shortcut_message(event: Event, _status: event::Status, _window: window::Id) -> Option<Message> {
+    let Event::Keyboard(keyboard::Event::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        repeat: false,
+        ..
+    }) = event
+    else {
+        return None;
+    };
+
+    // Without Alt: Windows reports AltGr as Ctrl+Alt, and AltGr+S types "ś" on
+    // a Polish keyboard.
+    let is_save = modifiers.command()
+        && !modifiers.alt()
+        && !modifiers.shift()
+        // By the Latin letter, so it also works with a non-Latin layout.
+        && key
+            .to_latin(physical_key)
+            .is_some_and(|letter| letter.eq_ignore_ascii_case(&'s'));
+
+    is_save.then_some(Message::SaveRequested)
 }
 
 /// The title and the message of the confirm dialog for `action`. Each action
@@ -1103,5 +1339,55 @@ fn confirmation_text(
                     ),
                 )
             }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::keyboard::key::{Code, Physical};
+    use iced::keyboard::{Key, Location, Modifiers};
+
+    /// The message for a press of the key `code` that types `letter`.
+    fn press(letter: &str, code: Code, modifiers: Modifiers, repeat: bool) -> Option<Message> {
+        let key = Key::Character(letter.into());
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: Physical::Code(code),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat,
+        });
+
+        shortcut_message(event, event::Status::Ignored, window::Id::unique())
+    }
+
+    #[test]
+    fn command_s_requests_a_save() {
+        for letter in ["s", "S"] {
+            let message = press(letter, Code::KeyS, Modifiers::COMMAND, false);
+
+            assert!(matches!(message, Some(Message::SaveRequested)));
+        }
+    }
+
+    #[test]
+    fn other_presses_request_nothing() {
+        let command = Modifiers::COMMAND;
+        let presses = [
+            ("s", Code::KeyS, Modifiers::NONE, false),
+            ("s", Code::KeyS, command | Modifiers::ALT, false),
+            ("s", Code::KeyS, command | Modifiers::SHIFT, false),
+            ("s", Code::KeyS, command, true),
+            ("a", Code::KeyA, command, false),
+        ];
+
+        for (letter, code, modifiers, repeat) in presses {
+            let message = press(letter, code, modifiers, repeat);
+
+            assert!(message.is_none(), "{letter} {modifiers:?} {repeat}");
+        }
     }
 }
