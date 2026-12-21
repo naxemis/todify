@@ -48,6 +48,7 @@ pub mod widgets;
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title("Todify")
+        .subscription(App::subscription)
         // Fonts from mockups/public/fonts, the mockups' --font-family.
         // Both weights are registered because Iced falls back silently.
         .font(include_bytes!("../assets/fonts/Inter-Regular.ttf"))

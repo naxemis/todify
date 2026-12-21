@@ -2,7 +2,7 @@
 // AGPL 3.0
 
 use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
-use iced::{Element, Length, Point, Task};
+use iced::{Element, Event, Length, Point, Subscription, Task, event, mouse, touch, window};
 use std::path::PathBuf;
 use std::sync::Arc;
 use todify_core::errors::storage_error::StorageError;
@@ -100,8 +100,8 @@ pub enum Message {
     DropPlaceHovered(u8, Option<(u8, u16)>),
     /// The cursor left the board.
     DropPlaceLeft,
-    /// The user released the left mouse button anywhere in the window.
-    #[expect(dead_code)]
+    /// The user released the left mouse button or lifted a finger, anywhere:
+    /// also outside the window after a press inside it.
     DragReleased,
 }
 
@@ -223,7 +223,6 @@ pub(crate) enum PendingAction {
 /// The dragged column or card, where it comes from and where it would be
 /// dropped. Drop indexes count with the dragged item still in its place, so an
 /// index equal to the number of items means after the last one.
-#[expect(dead_code)]
 pub(crate) enum Drag {
     /// A dragged column.
     Column {
@@ -527,13 +526,18 @@ impl App {
                 Task::none()
             }
             Message::DragReleased => {
-                // todo(app): feat/gui-board-drag moves the item here.
-                // With a drop place the item moves there in core; without one
-                // nothing moves.
-                self.drag = None;
+                self.finish_drag();
                 Task::none()
             }
         }
+    }
+
+    /// The events that no widget reports. A release comes from here, not from a
+    /// `mouse_area`, which stays silent when the cursor is outside it, also
+    /// outside the window. It listens without a drag too: a quick click can
+    /// press and release before a new subscription starts.
+    pub fn subscription(&self) -> Subscription<Message> {
+        event::listen_with(release_message)
     }
 
     pub fn view(&self) -> Element<'_, Message> {
@@ -910,6 +914,89 @@ impl App {
         });
     }
 
+    /// Ends the drag and moves the dragged column or card to its drop place.
+    /// Without a drag or a drop place, or when the list, the column or the card
+    /// no longer exists, nothing moves.
+    fn finish_drag(&mut self) {
+        // `take` empties the field, so the drag cannot be finished twice.
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+
+        let Some(lists) = &mut self.lists else {
+            return;
+        };
+
+        // A drop index counts with the dragged item still in its place, but core
+        // takes the final place of an item that stays among the same items. So
+        // past its own place, the index is one too high.
+        //
+        // On a core error the item stays where it is. That is enough: the
+        // indexes come from the view, and the data does not change during a drag.
+        let moved = match drag {
+            Drag::Column {
+                list_id,
+                column_id,
+                drop_index: Some(drop_index),
+            } => {
+                let Some(list) = lists.get_mut_by_id(list_id) else {
+                    return;
+                };
+                let Some(column) = list.get_column_by_id(column_id) else {
+                    return;
+                };
+
+                let new_place = if drop_index > column.get_place() {
+                    drop_index - 1
+                } else {
+                    drop_index
+                };
+
+                list.move_column_to(column_id, new_place).is_ok()
+            }
+            Drag::Card {
+                list_id,
+                column_id,
+                card_id,
+                target: Some((target_column_id, drop_index)),
+            } => {
+                let Some(list) = lists.get_mut_by_id(list_id) else {
+                    return;
+                };
+                let Some(card) = list.get_card_by_id(column_id, card_id) else {
+                    return;
+                };
+
+                // In another column the drop index is already the insert place.
+                let same_column = target_column_id == column_id;
+                let target_place = if same_column && drop_index > card.get_place() {
+                    drop_index - 1
+                } else {
+                    drop_index
+                };
+
+                // The returned card ID is not needed: the GUI does not keep it.
+                list.move_card_to_column(column_id, card_id, target_column_id, target_place)
+                    .is_ok()
+            }
+            // No drop place: the cursor is outside the board, so the drag is
+            // cancelled.
+            Drag::Column {
+                drop_index: None, ..
+            }
+            | Drag::Card { target: None, .. } => false,
+        };
+
+        if moved {
+            // todo(app/save): Mark App dirty here. A drop on the item's own
+            // place, such as after a plain click, gets here too and changes
+            // nothing.
+            // Full Release (app/mode): the mockup says that dragging does not
+            // depend on read-only; the working mode decides whether the item
+            // may move.
+        }
+    }
+
     fn startup_snapshot_task(&self, list_manager: ListManager) -> Task<Message> {
         let storage_clone = Arc::clone(&self.local_storage);
 
@@ -922,6 +1009,18 @@ impl App {
             Message::StartupSnapshotSaved,
         )
     }
+}
+
+/// [`Message::DragReleased`] when `event` releases the left mouse button or
+/// lifts a finger. The status is ignored: a widget that captures the release,
+/// such as a button, must not leave the drag running.
+fn release_message(event: Event, _status: event::Status, _window: window::Id) -> Option<Message> {
+    matches!(
+        event,
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerLifted { .. })
+    )
+    .then_some(Message::DragReleased)
 }
 
 /// The title and the message of the confirm dialog for `action`. Each action
