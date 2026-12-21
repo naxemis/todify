@@ -3,11 +3,12 @@
   It is the Dialog frame with a title, a message and three buttons, "Cancel"
   first, "Quit" next and "Save and close" last (the main action comes last).
   Receives `saveFailed` (default false). When true, the title and the message
-  say that the lists could not be saved, otherwise that they are not saved yet;
-  the buttons stay the same. "Cancel" is the secondary variant, "Quit" the
-  danger one and "Save and close" the primary one. Holds no state of its own.
+  say that the lists could not be saved, otherwise that they are not saved yet,
+  and the last button is "Try again" instead of "Save and close". "Cancel" is
+  the secondary variant, "Quit" the danger one and the last button the primary
+  one. Holds no state of its own.
   Emits `choose` with "cancel", "quit" or "save", passing the frame's event on
-  unchanged.
+  unchanged; "Try again" is "save" too.
   It is built on Dialog.vue and has no look of its own. It does not save or
   close anything; the caller decides what each choice means.
   Edge cases: the three buttons must fit in one row, because the frame does not
@@ -34,11 +35,11 @@ const message = computed(() =>
     : 'Your changes are not saved. If you quit now, they will be lost.',
 );
 
-const buttons = [
+const buttons = computed(() => [
   { id: 'cancel', label: 'Cancel', variant: 'secondary' },
   { id: 'quit', label: 'Quit', variant: 'danger' },
-  { id: 'save', label: 'Save and close', variant: 'primary' },
-];
+  { id: 'save', label: props.saveFailed ? 'Try again' : 'Save and close', variant: 'primary' },
+]);
 </script>
 
 <template>
