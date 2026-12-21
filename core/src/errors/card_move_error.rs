@@ -4,5 +4,6 @@ pub enum CardMoveError {
     TargetColumnNotFound,
     CardNotFound,
     InvalidCardPlace,
-    CardAlreadyInserted,
+    CardIdLimitReached,
+    CardPlaceLimitReached,
 }

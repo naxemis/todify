@@ -63,18 +63,18 @@ impl Column {
         self.card_manager.add(name)
     }
 
-    pub(crate) fn can_insert_card(
-        &self,
-        card_id: u16,
-        target_place: u16,
-    ) -> Result<(), CardMoveError> {
-        self.card_manager.can_insert_card(card_id, target_place)
+    pub(crate) fn can_insert_card(&self, target_place: u16) -> Result<(), CardMoveError> {
+        self.card_manager.can_insert_card(target_place)
     }
 
     /// Inserts an existing card at `target_place`.
     ///
     /// Cards at or after the target position are shifted one place to the
-    /// right. The inserted card keeps its ID, name, and description.
+    /// right. The inserted card keeps its name and description, but gets a new
+    /// ID in this column.
+    ///
+    /// Returns the new card ID, or a [`CardMoveError`] if the position is
+    /// invalid or no more card IDs or positions are available.
     pub(crate) fn insert_card(
         &mut self,
         card: Card,
