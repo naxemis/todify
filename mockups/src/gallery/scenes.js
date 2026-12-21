@@ -18,6 +18,7 @@ import Welcome from '../screens/Welcome.vue';
 import Home from '../screens/Home.vue';
 import List from '../screens/List.vue';
 import Settings from '../screens/Settings.vue';
+import CardFormDialog from '../overlays/CardFormDialog.vue';
 import ColumnNameDialog from '../overlays/ColumnNameDialog.vue';
 import ConfirmDialog from '../overlays/ConfirmDialog.vue';
 import ErrorDialog from '../overlays/ErrorDialog.vue';
@@ -77,6 +78,15 @@ const DATA_PATH = `${DATA_DIR}lists.json`;
 const LONG_DATA_PATH = `${DATA_DIR}${'NoSpacesAnywhere'.repeat(5)}/lists.json`;
 const APP_VERSION = '0.1.0';
 
+// Taller than the description field, with one long word that has no spaces.
+const LONG_CARD_DESCRIPTION = [
+  'Compare the prices in both shops before buying.',
+  `The product code is ${'NoSpacesAnywhere'.repeat(5)}.`,
+  'Take the unsweetened one, and check the date on the carton.',
+  'If the shelf is empty, ask at the counter whether a delivery is expected later in the week.',
+  'Soy milk is fine as a replacement, but only for the coffee, not for the pancakes on Sunday.',
+].join('\n');
+
 /**
  * Builds a ConfirmDialog overlay.
  *
@@ -134,6 +144,21 @@ function columnNameOverlay(props) {
     component: ColumnNameDialog,
     props,
     events: logEvents(['name', 'submit', 'cancel']),
+  });
+}
+
+/**
+ * Builds a CardFormDialog overlay.
+ *
+ * @param {Object} props - props of CardFormDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function cardFormOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: CardFormDialog,
+    props,
+    events: logEvents(['name', 'description', 'submit', 'cancel']),
   });
 }
 
@@ -198,6 +223,23 @@ function createColumn() {
 
 function renameColumn(name) {
   return columnNameOverlay({ mode: 'rename', name });
+}
+
+function deleteCardConfirm(name) {
+  return confirmOverlay({
+    title: 'Delete card?',
+    message: `“${name}” will be deleted. This cannot be undone.`,
+    confirmLabel: 'Delete',
+    danger: true,
+  });
+}
+
+function createCard() {
+  return cardFormOverlay({ mode: 'create', name: '', description: '' });
+}
+
+function editCard(card) {
+  return cardFormOverlay({ mode: 'edit', name: card.name, description: card.description });
 }
 
 function createList() {
@@ -435,6 +477,19 @@ const records = [
   }),
   listScene('list-delete-column-confirm', 'List · delete column confirmation', typicalLists, {
     overlay: deleteColumnConfirm(typicalLists[0].columns[0].name),
+  }),
+  listScene('list-create-card', 'List · new card', typicalLists, { overlay: createCard() }),
+  listScene('list-edit-card', 'List · edit card', typicalLists, {
+    overlay: editCard(typicalLists[0].columns[0].cards[0]),
+  }),
+  listScene('list-edit-card-long-description', 'List · edit card, long description', typicalLists, {
+    overlay: editCard({
+      ...typicalLists[0].columns[0].cards[0],
+      description: LONG_CARD_DESCRIPTION,
+    }),
+  }),
+  listScene('list-delete-card-confirm', 'List · delete card confirmation', typicalLists, {
+    overlay: deleteCardConfirm(typicalLists[0].columns[0].cards[0].name),
   }),
   listScene('list-rename', 'List · rename list', typicalLists, {
     overlay: renameList(typicalLists[0].name),

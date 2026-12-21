@@ -96,7 +96,9 @@
   --context-menu-padding: 4px; /* inside the context menu */
   --dialog-width: 360px;
   --dialog-padding: 16px; /* inside the dialog */
-  --dialog-gap: 12px; /* between title, body and button row */
+  --dialog-gap: 12px; /* between title, body and button row, and between the fields in the body */
+  --text-area-height: 120px; /* multi-line text field, e.g. the card description; fixed, the text scrolls inside */
+  --text-area-padding-y: 8px; /* inside a multi-line text field; a single-line field centers its text instead */
   --toast-max-width: 320px; /* the toast grows with its content up to this width, then the text wraps */
   --toast-padding: 12px;
   --toast-offset: 16px; /* distance from the window edge */
