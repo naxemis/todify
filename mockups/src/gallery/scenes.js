@@ -310,6 +310,7 @@ function renameList(name) {
   return listNameOverlay({ mode: 'rename', name });
 }
 
+// Full Release (overlays/error): these three buttons; the MVP has loadErrorMvp.
 const loadError = errorOverlay({
   title: 'Could not load lists',
   message:
@@ -320,6 +321,28 @@ const loadError = errorOverlay({
     { id: 'retry', label: 'Retry', variant: 'primary' },
     { id: 'work_anyway', label: 'Work anyway', variant: 'danger' },
   ],
+});
+
+// The buttons of the errors that stop the start of the application.
+const STARTUP_ERROR_BUTTONS = [
+  { id: 'quit', label: 'Quit', variant: 'secondary' },
+  { id: 'retry', label: 'Retry', variant: 'primary' },
+];
+
+// No path in the detail: the error from core does not carry it.
+const loadErrorMvp = errorOverlay({
+  title: 'Could not load lists',
+  message:
+    'The lists file is damaged or cannot be read. Retry, or quit and leave the file unchanged.',
+  detail: 'expected value at line 1 column 1',
+  buttons: STARTUP_ERROR_BUTTONS,
+});
+
+const dataFolderError = errorOverlay({
+  title: 'Could not open the data folder',
+  message: 'Todify cannot open or create the folder for its files. Retry, or quit.',
+  detail: `${DATA_DIR}: Permission denied (os error 13)`,
+  buttons: STARTUP_ERROR_BUTTONS,
 });
 
 const SAVE_ERROR_MESSAGE =
@@ -513,6 +536,8 @@ const records = [
   welcomeScene('welcome', 'Welcome', false),
   welcomeScene('welcome-loading', 'Welcome · loading', true),
   welcomeScene('welcome-load-error', 'Welcome · load error', true, loadError),
+  welcomeScene('welcome-load-error-mvp', 'Welcome · load error, MVP', true, loadErrorMvp),
+  welcomeScene('welcome-data-folder-error', 'Welcome · data folder error', true, dataFolderError),
   homeScene('home', 'Home', typicalLists),
   homeScene('home-no-lists', 'Home · no lists', noLists),
   homeScene('home-read-only', 'Home · read-only', typicalLists, { readOnly: true }),
