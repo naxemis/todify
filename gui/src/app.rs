@@ -421,11 +421,8 @@ impl App {
         // The confirm dialog is the last layer: it asks about an action that
         // cannot be undone, so nothing may cover it or take clicks past it.
         if let Some(action) = &self.pending_action
-            && let Some((title, name)) = deletion_subject(lists, action)
+            && let Some((title, message)) = confirmation_text(lists, action)
         {
-            let message =
-                format!("“{name}” and all its cards will be deleted. This cannot be undone.");
-
             layers = layers.push(confirm::view(
                 palette,
                 title,
@@ -576,19 +573,34 @@ impl App {
     }
 }
 
-/// The title of the confirm dialog for `action` and the name of what it
-/// deletes. `None` when that list or column does not exist.
-fn deletion_subject<'a>(
-    lists: &'a ListManager,
+/// The title and the message of the confirm dialog for `action`. Each action
+/// words its own message, because what is lost with it differs. `None` when
+/// that list or column does not exist.
+fn confirmation_text(
+    lists: &ListManager,
     action: &PendingAction,
-) -> Option<(&'static str, &'a str)> {
+) -> Option<(&'static str, String)> {
     match *action {
-        PendingAction::DeleteList(list_id) => lists
-            .get_by_id(list_id)
-            .map(|list| ("Delete list?", list.get_name())),
+        PendingAction::DeleteList(list_id) => lists.get_by_id(list_id).map(|list| {
+            (
+                "Delete list?",
+                format!(
+                    "“{}” and all its cards will be deleted. This cannot be undone.",
+                    list.get_name()
+                ),
+            )
+        }),
         PendingAction::DeleteColumn { list_id, column_id } => lists
             .get_by_id(list_id)
             .and_then(|list| list.get_column_by_id(column_id))
-            .map(|column| ("Delete column?", column.get_name())),
+            .map(|column| {
+                (
+                    "Delete column?",
+                    format!(
+                        "“{}” and all its cards will be deleted. This cannot be undone.",
+                        column.get_name()
+                    ),
+                )
+            }),
     }
 }
