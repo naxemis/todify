@@ -1,8 +1,8 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-//! The dialog that asks what to do with unsaved changes before closing. It has
-//! no counterpart in `mockups/` yet.
+//! The dialog that asks what to do with unsaved changes before closing, from
+//! `mockups/src/overlays/UnsavedChangesDialog.vue`.
 
 use iced::widget::text;
 use iced::{Element, Length};
