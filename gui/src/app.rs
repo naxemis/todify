@@ -89,20 +89,16 @@ pub enum Message {
     PendingActionCancelled,
     /// The user pressed the left mouse button on a column name; holds the list
     /// ID first and the column ID second.
-    #[expect(dead_code)]
     ColumnDragStarted(u16, u8),
     /// The user pressed the left mouse button on a card; holds the list ID
     /// first, the column ID second and the card ID third.
-    #[expect(dead_code)]
     CardDragStarted(u16, u8, u16),
     /// The cursor entered a place on the board. Holds the index of the column
     /// under the cursor first, where the number of columns means "Add column".
     /// Holds second the ID of that column and the index of the card that the
     /// slot would stand before; `None` over "Add column".
-    #[expect(dead_code)]
     DropPlaceHovered(u8, Option<(u8, u16)>),
     /// The cursor left the board.
-    #[expect(dead_code)]
     DropPlaceLeft,
     /// The user released the left mouse button anywhere in the window.
     #[expect(dead_code)]
@@ -562,7 +558,7 @@ impl App {
         let screen = match self.current_screen {
             Screen::Welcome => text("todify").into(),
             Screen::Home => home::view(palette, lists),
-            Screen::List => list::view(palette, lists, self.selected_list),
+            Screen::List => list::view(palette, lists, self.selected_list, self.drag.as_ref()),
             Screen::Settings => settings::view(palette),
         };
 
