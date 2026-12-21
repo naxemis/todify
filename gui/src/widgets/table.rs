@@ -12,15 +12,18 @@
 //!
 //! During a drag the board shows the order it will have after the release: the
 //! dragged column or card itself stands at its destination, dimmed by colors
-//! only. Iced keeps the state of a widget, such as the scroll of the cards, by
-//! its position among its siblings, and it has no keyed row. So when a dragged
-//! column changes places with another one, their cards swap scroll positions.
+//! only.
+//!
+//! Iced keeps the state of a widget, such as the scroll of the cards, by its
+//! position among its siblings, and it has no keyed row. So the columns are not
+//! in a `row`: they are layers of a `stack` in the order of their IDs, which a
+//! move does not change, and a `pin` draws each one at its place on the board.
 
 use iced::widget::{
-    MouseArea, column, container, keyed_column, mouse_area, row, scrollable, stack, text,
+    MouseArea, column, container, keyed_column, mouse_area, pin, scrollable, stack, text,
     text::Wrapping,
 };
-use iced::{Element, Length, Padding, alignment};
+use iced::{Element, Length, Padding};
 use std::{iter, ptr};
 use todify_core::models::card::Card;
 use todify_core::models::column::Column;
@@ -86,19 +89,27 @@ pub(crate) fn view<'a>(
         .map(|last| Message::DropPlaceHovered(last, None));
     let add_column = drop_zone(mouse_area(add_column_box(palette, list_id)), on_add_column);
 
-    let columns = all_columns
-        .into_iter()
-        .enumerate()
-        .map(|(index, column)| {
-            let place = u8::try_from(index).ok().filter(|_| dragging);
-            board_column(palette, list_id, column, place, preview)
-        })
-        .chain(iter::once(add_column.into()));
+    // The place of "Add column" on the board is after all the columns.
+    let add_column_place = all_columns.len();
+    let board_width = box_x(add_column_place) + style::BOARD_COLUMN_WIDTH;
 
-    let board = row(columns)
-        .spacing(style::BOARD_COLUMN_GAP)
-        .padding(style::WINDOW_PADDING)
-        .align_y(alignment::Vertical::Top);
+    // The layers go by column ID, not by place, so that every column keeps the
+    // state of its widgets when it moves.
+    let mut placed_columns: Vec<(usize, &Column)> = all_columns.into_iter().enumerate().collect();
+    placed_columns.sort_by_key(|(_, column)| column.get_id());
+
+    let columns = placed_columns.into_iter().map(|(index, column)| {
+        let place = u8::try_from(index).ok().filter(|_| dragging);
+        let content = board_column(palette, list_id, column, place, preview);
+
+        pin(content).x(box_x(index)).into()
+    });
+    let add_column = pin(add_column).x(box_x(add_column_place)).into();
+
+    let board = stack(columns.chain(iter::once(add_column)))
+        .width(board_width)
+        .height(Length::Fill);
+    let board = container(board).padding(style::WINDOW_PADDING);
 
     let board = scrollable(board)
         .direction(scrollable::Direction::Horizontal(
@@ -117,6 +128,12 @@ pub(crate) fn view<'a>(
     }
 
     board.into()
+}
+
+/// The distance from the first box on the board to the box at `place`. All boxes
+/// have the same width.
+fn box_x(place: usize) -> f32 {
+    place as f32 * (style::BOARD_COLUMN_WIDTH + style::BOARD_COLUMN_GAP)
 }
 
 /// `drag` when what it names is in `list`: the dragged column, or the dragged
