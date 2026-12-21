@@ -5,8 +5,15 @@
   Receives `lists` (all lists, in display order) and `selectedId` (id of the
   selected list, or null). Emits `select` (id of the clicked list), `menu` (id
   of the right-clicked list), `home` and `settings` (no parameter), each
-  forwarded from SidebarLayout unchanged. The screen has no state of its own:
-  the parent decides what is selected.
+  forwarded from SidebarLayout unchanged. Emits `add-column` (no parameter),
+  `add-card` (id of the column), `column-menu` (id of the right-clicked column)
+  and `card-menu` (`{ columnId, cardId }` of the right-clicked card), each
+  forwarded from Table unchanged. Also emits `drag-start`
+  (`{ kind: 'column', columnId }` or `{ kind: 'card', columnId, cardId }`),
+  forwarded from Table unchanged. The screen has no state of its own: the
+  parent decides what is selected and what is dragged.
+  Receives `drag` (default null, nothing is dragged) and passes it to Table,
+  which describes its shape.
   The screen finds the selected list by `selectedId` in `lists`. When nothing is
   selected, or the id matches no list, it shows an empty state: "Select a list
   from the sidebar" (without the read-only label).
@@ -14,9 +21,10 @@
   read-only mode). It adds a "Read-only" label to the right of the list name.
   Scrolling of the board is handled by Table; the header stays in place.
   Edge cases: a long list name stays on one line and is clipped without an
-  ellipsis; a list without columns shows "No columns yet" (from Table); a column
-  without cards shows "No cards" (from Table); many cards scroll inside their
-  column only.
+  ellipsis; a list without columns shows only the "Add column" box (from
+  Table); a column without cards shows only its name and "Add card" (from
+  Table); many cards scroll inside their column only, and "Add card" stays
+  visible below them.
   Counterpart in the GUI: gui/src/screens/list.rs.
 -->
 
@@ -32,9 +40,21 @@ const props = defineProps({
   selectedId: { type: Number, default: null },
   /** True when the app runs in read-only mode: shows the "Read-only" label. */
   readOnly: { type: Boolean, default: false },
+  /** @type {import('vue').PropType<import('../widgets/Table.vue').Drag | null>} */
+  drag: { type: Object, default: null },
 });
 
-const emit = defineEmits(['select', 'menu', 'home', 'settings']);
+const emit = defineEmits([
+  'select',
+  'menu',
+  'home',
+  'settings',
+  'add-column',
+  'add-card',
+  'column-menu',
+  'card-menu',
+  'drag-start',
+]);
 
 /** The list whose id is `selectedId`, or null when there is none. */
 const selectedList = computed(() => props.lists.find((list) => list.id === props.selectedId) ?? null);
@@ -55,7 +75,15 @@ const selectedList = computed(() => props.lists.find((list) => list.id === props
         <span v-if="readOnly" class="read-only">Read-only</span>
       </div>
       <div class="board">
-        <Table :list="selectedList" />
+        <Table
+          :list="selectedList"
+          :drag="drag"
+          @add-column="emit('add-column')"
+          @add-card="emit('add-card', $event)"
+          @column-menu="emit('column-menu', $event)"
+          @card-menu="emit('card-menu', $event)"
+          @drag-start="emit('drag-start', $event)"
+        />
       </div>
     </template>
     <div v-else class="empty">Select a list from the sidebar</div>
