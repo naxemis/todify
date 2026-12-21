@@ -154,9 +154,10 @@ fn column_slot<'a>(palette: Palette, drop_index: u8) -> Element<'a, Message> {
 /// The empty box where the dragged card will land. Emits `on_enter` when the
 /// cursor enters it.
 fn card_slot<'a>(palette: Palette, on_enter: Message) -> Element<'a, Message> {
+    // todo(widgets/table): feat/gui-board-drag removes the card slot. The
+    // mockups dropped its height token, so until then it is only its outline.
     let slot = container(space())
         .width(Length::Fill)
-        .height(style::DROP_SLOT_CARD_HEIGHT)
         .style(move |_theme| style::container::drop_slot_card(palette));
 
     mouse_area(slot).on_enter(on_enter).into()
