@@ -30,9 +30,12 @@ The author chose the color palettes and decided how each part should look and be
 - [x] Create, delete, and rename lists
 - [x] Create, remove, and rename columns (e.g. backlog, in progress, etc.)
 - [x] Create, delete, and rename cards in lists
-- [x] Move cards between columns
 - [x] Save and load lists from JSON file
-- [ ] GUI using Iced
+- [x] Show lists in a sidebar and the selected list as a board
+- [x] Move columns and cards by dragging them
+- [x] Confirm before deleting a list, column, or card
+- [x] Save with Ctrl+S and ask about unsaved changes on close
+- [x] Show load and save errors in a dialog
 
 ### Full Release
 
