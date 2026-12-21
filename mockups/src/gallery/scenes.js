@@ -18,6 +18,8 @@ import Welcome from '../screens/Welcome.vue';
 import Home from '../screens/Home.vue';
 import List from '../screens/List.vue';
 import Settings from '../screens/Settings.vue';
+import CardFormDialog from '../overlays/CardFormDialog.vue';
+import ColumnNameDialog from '../overlays/ColumnNameDialog.vue';
 import ConfirmDialog from '../overlays/ConfirmDialog.vue';
 import ErrorDialog from '../overlays/ErrorDialog.vue';
 import ListNameDialog from '../overlays/ListNameDialog.vue';
@@ -76,6 +78,59 @@ const DATA_PATH = `${DATA_DIR}lists.json`;
 const LONG_DATA_PATH = `${DATA_DIR}${'NoSpacesAnywhere'.repeat(5)}/lists.json`;
 const APP_VERSION = '0.1.0';
 
+// Taller than the description field, with one long word that has no spaces.
+const LONG_CARD_DESCRIPTION = [
+  'Compare the prices in both shops before buying.',
+  `The product code is ${'NoSpacesAnywhere'.repeat(5)}.`,
+  'Take the unsweetened one, and check the date on the carton.',
+  'If the shelf is empty, ask at the counter whether a delivery is expected later in the week.',
+  'Soy milk is fine as a replacement, but only for the coffee, not for the pancakes on Sunday.',
+].join('\n');
+
+// No fixture has an empty column next to a column with cards, so this set is
+// derived: the first list with the cards of its second column left out.
+const emptyTargetColumn = [
+  {
+    ...typicalLists[0],
+    columns: typicalLists[0].columns.map((column, index) =>
+      index === 1 ? { ...column, cards: [] } : column,
+    ),
+  },
+  ...typicalLists.slice(1),
+];
+
+/**
+ * Builds the `drag` prop for a dragged column of the first list of a set.
+ *
+ * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set shown by the scene
+ * @param {number} from - index of the dragged column
+ * @param {number} dropIndex - index the slot stands before
+ * @returns {import('../widgets/Table.vue').ColumnDrag}
+ */
+function columnDrag(lists, from, dropIndex) {
+  return { kind: 'column', columnId: lists[0].columns[from].id, dropIndex };
+}
+
+/**
+ * Builds the `drag` prop for the first card of the first column of the first
+ * list of a set.
+ *
+ * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set shown by the scene
+ * @param {number} to - index of the target column
+ * @param {number} dropIndex - index in the target column the slot stands before
+ * @returns {import('../widgets/Table.vue').CardDrag}
+ */
+function firstCardDrag(lists, to, dropIndex) {
+  const source = lists[0].columns[0];
+  return {
+    kind: 'card',
+    columnId: source.id,
+    cardId: source.cards[0].id,
+    targetColumnId: lists[0].columns[to].id,
+    dropIndex,
+  };
+}
+
 /**
  * Builds a ConfirmDialog overlay.
  *
@@ -118,6 +173,36 @@ function listNameOverlay(props) {
     component: ListNameDialog,
     props,
     events: logEvents(['name', 'submit', 'cancel']),
+  });
+}
+
+/**
+ * Builds a ColumnNameDialog overlay.
+ *
+ * @param {Object} props - props of ColumnNameDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function columnNameOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: ColumnNameDialog,
+    props,
+    events: logEvents(['name', 'submit', 'cancel']),
+  });
+}
+
+/**
+ * Builds a CardFormDialog overlay.
+ *
+ * @param {Object} props - props of CardFormDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function cardFormOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: CardFormDialog,
+    props,
+    events: logEvents(['name', 'description', 'submit', 'cancel']),
   });
 }
 
@@ -165,6 +250,40 @@ function deleteConfirm(name) {
     confirmLabel: 'Delete',
     danger: true,
   });
+}
+
+function deleteColumnConfirm(name) {
+  return confirmOverlay({
+    title: 'Delete column?',
+    message: deleteMessage(name),
+    confirmLabel: 'Delete',
+    danger: true,
+  });
+}
+
+function createColumn() {
+  return columnNameOverlay({ mode: 'create', name: '' });
+}
+
+function renameColumn(name) {
+  return columnNameOverlay({ mode: 'rename', name });
+}
+
+function deleteCardConfirm(name) {
+  return confirmOverlay({
+    title: 'Delete card?',
+    message: `“${name}” will be deleted. This cannot be undone.`,
+    confirmLabel: 'Delete',
+    danger: true,
+  });
+}
+
+function createCard() {
+  return cardFormOverlay({ mode: 'create', name: '', description: '' });
+}
+
+function editCard(card) {
+  return cardFormOverlay({ mode: 'edit', name: card.name, description: card.description });
 }
 
 function createList() {
@@ -216,6 +335,35 @@ const listMenu = menuOverlay(
     ],
   },
   { x: 96, y: 64 },
+);
+
+// Placed as if the name of the first board column was right-clicked. The name
+// starts at x = 204 (--sidebar-width 180 + --window-padding 16 +
+// --board-column-padding 8) and y = 66 (header: --window-padding 16 + title
+// line 26; --window-padding 16 of the board; --board-column-padding 8). The
+// point is 12px right of and 6px below that corner.
+const columnMenu = menuOverlay(
+  {
+    items: [
+      { id: 'rename', label: 'Rename' },
+      { id: 'delete', label: 'Delete', danger: true },
+    ],
+  },
+  { x: 216, y: 72 },
+);
+
+// Placed as if the first card of the first board column was right-clicked. The
+// card starts at x = 204, like the column name, and y = 90 (name top 66 + name
+// line 16 + --card-gap 8). The point is 36px right of and 22px below that
+// corner.
+const cardMenu = menuOverlay(
+  {
+    items: [
+      { id: 'edit', label: 'Edit' },
+      { id: 'delete', label: 'Delete', danger: true },
+    ],
+  },
+  { x: 240, y: 112 },
 );
 
 const warningToast = toastOverlay({
@@ -292,6 +440,7 @@ function homeScene(id, label, lists, { readOnly = false, overlay } = {}) {
  * @param {Object} [options]
  * @param {number | null} [options.selectedId] - id of the selected list
  * @param {boolean} [options.readOnly] - value of the `readOnly` prop
+ * @param {import('../widgets/Table.vue').Drag | null} [options.drag] - value of the `drag` prop
  * @param {SceneOverlay} [options.overlay] - overlay on top of the screen
  * @returns {Scene}
  */
@@ -299,14 +448,24 @@ function listScene(
   id,
   label,
   lists,
-  { selectedId = lists[0].id, readOnly = false, overlay } = {},
+  { selectedId = lists[0].id, readOnly = false, drag = null, overlay } = {},
 ) {
   return {
     id,
     label,
     screen: List,
-    props: { lists, selectedId, readOnly },
-    events: logEvents(['select', 'menu', 'home', 'settings']),
+    props: { lists, selectedId, readOnly, drag },
+    events: logEvents([
+      'select',
+      'menu',
+      'home',
+      'settings',
+      'add-column',
+      'add-card',
+      'column-menu',
+      'card-menu',
+      'drag-start',
+    ]),
     ...(overlay && { overlay }),
   };
 }
@@ -354,6 +513,52 @@ const records = [
   listScene('list-many-lists', 'List · many lists', manyLists),
   listScene('list-read-only', 'List · read-only', typicalLists, { readOnly: true }),
   listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
+  listScene('list-column-menu', 'List · column menu', typicalLists, { overlay: columnMenu }),
+  listScene('list-card-menu', 'List · card menu', typicalLists, { overlay: cardMenu }),
+  listScene('list-create-column', 'List · new column', typicalLists, {
+    overlay: createColumn(),
+  }),
+  listScene('list-rename-column', 'List · rename column', typicalLists, {
+    overlay: renameColumn(typicalLists[0].columns[0].name),
+  }),
+  listScene('list-delete-column-confirm', 'List · delete column confirmation', typicalLists, {
+    overlay: deleteColumnConfirm(typicalLists[0].columns[0].name),
+  }),
+  listScene('list-create-card', 'List · new card', typicalLists, { overlay: createCard() }),
+  listScene('list-edit-card', 'List · edit card', typicalLists, {
+    overlay: editCard(typicalLists[0].columns[0].cards[0]),
+  }),
+  listScene('list-edit-card-long-description', 'List · edit card, long description', typicalLists, {
+    overlay: editCard({
+      ...typicalLists[0].columns[0].cards[0],
+      description: LONG_CARD_DESCRIPTION,
+    }),
+  }),
+  listScene('list-delete-card-confirm', 'List · delete card confirmation', typicalLists, {
+    overlay: deleteCardConfirm(typicalLists[0].columns[0].cards[0].name),
+  }),
+  // The first column, to between the second and the third.
+  listScene('list-drag-column', 'List · drag column', typicalLists, {
+    drag: columnDrag(typicalLists, 0, 2),
+  }),
+  // The first column, to after the last one, before "Add column". The board
+  // has to be scrolled to the right to see the slot.
+  listScene('list-drag-column-to-end', 'List · drag column to the end', typicalLists, {
+    drag: columnDrag(typicalLists, 0, typicalLists[0].columns.length),
+  }),
+  // The first card of the first column, down to between its third and fourth
+  // card.
+  listScene('list-drag-card-same-column', 'List · drag card, same column', typicalLists, {
+    drag: firstCardDrag(typicalLists, 0, 3),
+  }),
+  // The first card of the first column, to between the two cards of the second.
+  listScene('list-drag-card-other-column', 'List · drag card, other column', typicalLists, {
+    drag: firstCardDrag(typicalLists, 1, 1),
+  }),
+  // The first card of the first column, into the empty second column.
+  listScene('list-drag-card-empty-column', 'List · drag card, empty column', emptyTargetColumn, {
+    drag: firstCardDrag(emptyTargetColumn, 1, 0),
+  }),
   listScene('list-rename', 'List · rename list', typicalLists, {
     overlay: renameList(typicalLists[0].name),
   }),
