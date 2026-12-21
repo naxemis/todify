@@ -62,8 +62,6 @@ pub const BOARD_COLUMN_WIDTH: f32 = 200.0;
 pub const BOARD_COLUMN_GAP: f32 = 12.0;
 /// Inside a kanban column.
 pub const BOARD_COLUMN_PADDING: f32 = 8.0;
-/// Height of the empty slot for a dragged card; about one card without a description.
-pub const DROP_SLOT_CARD_HEIGHT: f32 = 36.0;
 /// Between the column header and cards, and between cards.
 pub const CARD_GAP: f32 = 8.0;
 pub const CARD_PADDING_X: f32 = 12.0;
@@ -182,8 +180,8 @@ pub struct Palette {
     pub row_hover: Color,
     /// Selected list.
     pub row_selected: Color,
-    /// Element boundaries (Dropdown field and menu, dialog, toast, drop slot);
-    /// contrast at least 3.0 on panel and window.
+    /// Element boundaries (Dropdown field and menu, dialog, toast); contrast at
+    /// least 3.0 on panel and window.
     pub border: Color,
     /// Sidebar separators; decorative, no minimum contrast.
     pub separator: Color,
@@ -212,9 +210,9 @@ pub struct Palette {
     pub backdrop: Color,
     /// Dialog and toast shadow.
     pub shadow: Color,
-    // The dragged item stays in place and reads as inactive, so its text is
-    // deliberately below the contrast minimums of normal text.
-    /// Background of the dragged column, left in place.
+    // The dragged item reads as inactive, so its text is deliberately below the
+    // contrast minimums of normal text.
+    /// Background of the dragged column.
     pub drag_source_column: Color,
     /// Background of a dragged card, and of the cards in a dragged column.
     pub drag_source_card: Color,
@@ -642,7 +640,6 @@ mod tests {
             ("--board-column-width", Number(BOARD_COLUMN_WIDTH)),
             ("--board-column-gap", Number(BOARD_COLUMN_GAP)),
             ("--board-column-padding", Number(BOARD_COLUMN_PADDING)),
-            ("--drop-slot-card-height", Number(DROP_SLOT_CARD_HEIGHT)),
             ("--card-gap", Number(CARD_GAP)),
             ("--card-padding-x", Number(CARD_PADDING_X)),
             ("--card-padding-y", Number(CARD_PADDING_Y)),
