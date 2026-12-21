@@ -104,7 +104,7 @@ const emptyTargetColumn = [
  *
  * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set shown by the scene
  * @param {number} from - index of the dragged column
- * @param {number} dropIndex - index the slot stands before
+ * @param {number} dropIndex - final position of the column
  * @returns {import('../widgets/Table.vue').ColumnDrag}
  */
 function columnDrag(lists, from, dropIndex) {
@@ -116,8 +116,8 @@ function columnDrag(lists, from, dropIndex) {
  * list of a set.
  *
  * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set shown by the scene
- * @param {number} to - index of the target column
- * @param {number} dropIndex - index in the target column the slot stands before
+ * @param {number | null} to - index of the target column; null when the cursor is outside the board
+ * @param {number | null} dropIndex - final position of the card in the target column; null together with `to`
  * @returns {import('../widgets/Table.vue').CardDrag}
  */
 function firstCardDrag(lists, to, dropIndex) {
@@ -126,7 +126,7 @@ function firstCardDrag(lists, to, dropIndex) {
     kind: 'card',
     columnId: source.id,
     cardId: source.cards[0].id,
-    targetColumnId: lists[0].columns[to].id,
+    targetColumnId: to === null ? null : lists[0].columns[to].id,
     dropIndex,
   };
 }
@@ -539,17 +539,17 @@ const records = [
   }),
   // The first column, to between the second and the third.
   listScene('list-drag-column', 'List · drag column', typicalLists, {
-    drag: columnDrag(typicalLists, 0, 2),
+    drag: columnDrag(typicalLists, 0, 1),
   }),
   // The first column, to after the last one, before "Add column". The board
-  // has to be scrolled to the right to see the slot.
+  // has to be scrolled to the right to see the whole dragged column.
   listScene('list-drag-column-to-end', 'List · drag column to the end', typicalLists, {
-    drag: columnDrag(typicalLists, 0, typicalLists[0].columns.length),
+    drag: columnDrag(typicalLists, 0, typicalLists[0].columns.length - 1),
   }),
-  // The first card of the first column, down to between its third and fourth
-  // card.
+  // The first card of the first column, down to third place, between the cards
+  // that are third and fourth without a drag.
   listScene('list-drag-card-same-column', 'List · drag card, same column', typicalLists, {
-    drag: firstCardDrag(typicalLists, 0, 3),
+    drag: firstCardDrag(typicalLists, 0, 2),
   }),
   // The first card of the first column, to between the two cards of the second.
   listScene('list-drag-card-other-column', 'List · drag card, other column', typicalLists, {
@@ -558,6 +558,10 @@ const records = [
   // The first card of the first column, into the empty second column.
   listScene('list-drag-card-empty-column', 'List · drag card, empty column', emptyTargetColumn, {
     drag: firstCardDrag(emptyTargetColumn, 1, 0),
+  }),
+  // The first card of the first column, with the cursor outside the board.
+  listScene('list-drag-outside-board', 'List · drag, cursor outside the board', typicalLists, {
+    drag: firstCardDrag(typicalLists, null, null),
   }),
   listScene('list-rename', 'List · rename list', typicalLists, {
     overlay: renameList(typicalLists[0].name),
