@@ -2,10 +2,6 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/gui-save
-// todo(app/save): Mark App dirty on data change.
-// todo(app/save): Save on Ctrl+S and on window close.
-
 // Branch: feat/gui-error-dialog
 // todo(overlays/error): Add an error dialog with a message and caller-given buttons (load errors, save failures).
 // todo(overlays/error): Add the load error variant with retry and close buttons.
