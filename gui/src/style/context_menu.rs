@@ -8,7 +8,7 @@
 //! and does not inherit the text color of the window container.
 
 use iced::{
-    Background, Border,
+    Background, Border, Color,
     widget::{button, container},
 };
 
@@ -32,6 +32,17 @@ pub fn frame(palette: Palette) -> container::Style {
 /// An item of the menu: `.item`, a button with a background only under the
 /// cursor.
 pub fn item(palette: Palette, status: button::Status) -> button::Style {
+    row(palette, palette.text, status)
+}
+
+/// An item with a destructive action: `.item.danger`. Only the text color
+/// differs from [`item`].
+pub fn danger_item(palette: Palette, status: button::Status) -> button::Style {
+    row(palette, palette.danger_button_text, status)
+}
+
+/// The look shared by [`item`] and [`danger_item`].
+fn row(palette: Palette, text_color: Color, status: button::Status) -> button::Style {
     // No `_` arm: a new status must not compile until it has a look.
     let background = match status {
         button::Status::Active | button::Status::Disabled => None,
@@ -40,7 +51,7 @@ pub fn item(palette: Palette, status: button::Status) -> button::Style {
 
     button::Style {
         background: background.map(Background::Color),
-        text_color: palette.text,
+        text_color,
         border: Border {
             radius: ROW_RADIUS.into(),
             ..Default::default()

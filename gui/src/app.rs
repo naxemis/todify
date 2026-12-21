@@ -287,7 +287,11 @@ impl App {
         if let Some(menu) = &self.list_menu {
             layers = layers.push(context_menu::view(
                 palette,
-                [("Rename", Message::RenameListRequested(menu.list_id))],
+                [(
+                    "Rename",
+                    context_menu::ItemKind::Normal,
+                    Message::RenameListRequested(menu.list_id),
+                )],
                 menu.position,
                 Message::ListMenuClosed,
             ));
