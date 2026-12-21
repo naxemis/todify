@@ -1,6 +1,17 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
+// MVP fixes:
+// Branch: fix/core-corrupt-lists
+// todo(core/local_storage/load): Before a recovery replaces a corrupt lists.json, keep the corrupt file as a timestamped copy.
+// todo(core/local_storage/load): If that copy fails, return the error and leave lists.json unchanged.
+// todo(core/local_storage/tests): Test that a recovery keeps the corrupt file, and makes no copy when lists.json is missing.
+// todo(core/storage_error): Add the file path to the Deserialization error.
+// todo(app/errors): Show that path in the detail of the load error.
+
+// Branch: fix/gui-settings-button
+// todo(widgets/sidebar): Hide the settings button until the Settings screen has content.
+
 // Full Release:
 // Sections and branches will be planned after the MVP is done.
 // todo(screens/welcome): Add the welcome screen state, messages and view.
