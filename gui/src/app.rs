@@ -43,6 +43,18 @@ pub enum Message {
     ListFormSubmitted,
     /// The user closed the list name dialog without saving.
     ListFormCancelled,
+    /// The user chose "Delete" in the context menu; holds the list ID.
+    // Remove the allow once the message is wired up in stage 3.
+    #[allow(dead_code)]
+    DeleteListRequested(u16),
+    /// The user confirmed the confirm dialog.
+    // Remove the allow once the message is wired up in stage 3.
+    #[allow(dead_code)]
+    PendingActionConfirmed,
+    /// The user closed the confirm dialog without confirming.
+    // Remove the allow once the message is wired up in stage 3.
+    #[allow(dead_code)]
+    PendingActionCancelled,
 }
 
 #[allow(dead_code)]
@@ -89,6 +101,15 @@ pub(crate) struct ListMenu {
     pub(crate) position: Point,
 }
 
+/// The action that the confirm dialog approves; the dialog itself does not
+/// see it.
+pub(crate) enum PendingAction {
+    /// Holds the ID of the list to delete.
+    // Remove the allow once the action is wired up in stage 3.
+    #[allow(dead_code)]
+    DeleteList(u16),
+}
+
 #[allow(dead_code)]
 pub struct App {
     local_storage: Arc<LocalStorage>,
@@ -108,6 +129,8 @@ pub struct App {
     cursor_position: Point,
     /// The context menu of a list, when it is open.
     list_menu: Option<ListMenu>,
+    /// The action waiting for confirmation, when the confirm dialog is open.
+    pending_action: Option<PendingAction>,
 }
 
 impl App {
@@ -132,6 +155,7 @@ impl App {
                 list_form: None,
                 cursor_position: Point::ORIGIN,
                 list_menu: None,
+                pending_action: None,
             },
             load_lists_task,
         )
@@ -223,6 +247,10 @@ impl App {
                 self.list_form = None;
                 Task::none()
             }
+            // Placeholders: the logic comes in the next commit of this branch.
+            Message::DeleteListRequested(_) => Task::none(),
+            Message::PendingActionConfirmed => Task::none(),
+            Message::PendingActionCancelled => Task::none(),
         }
     }
 
