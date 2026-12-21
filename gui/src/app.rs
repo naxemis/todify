@@ -10,7 +10,7 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-use crate::overlays::{column_name, confirm, context_menu, list_name};
+use crate::overlays::{card_form, column_name, confirm, context_menu, list_name};
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 
@@ -64,32 +64,24 @@ pub enum Message {
     DeleteColumnRequested(u16, u8),
     /// The user clicked "Add card"; holds the list ID first and the column ID
     /// second.
-    #[expect(dead_code)]
     CreateCardRequested(u16, u8),
     /// The user right-clicked a card; holds the list ID first, the column ID
     /// second and the card ID third.
-    #[expect(dead_code)]
     CardMenuOpened(u16, u8, u16),
     /// The user chose "Edit" in the card context menu; holds the list ID
     /// first, the column ID second and the card ID third.
-    #[expect(dead_code)]
     EditCardRequested(u16, u8, u16),
     /// The text in the card name field changed; holds the whole text.
-    #[expect(dead_code)]
     CardNameChanged(String),
     /// The user acted in the card description field; holds the editor action.
-    #[expect(dead_code)]
     CardDescriptionEdited(text_editor::Action),
     /// The user confirmed the card dialog, with its button or Enter in the
     /// name field.
-    #[expect(dead_code)]
     CardFormSubmitted,
     /// The user closed the card dialog without saving.
-    #[expect(dead_code)]
     CardFormCancelled,
     /// The user chose "Delete" in the card context menu; holds the list ID
     /// first, the column ID second and the card ID third.
-    #[expect(dead_code, reason = "The fields are read in stage 4")]
     DeleteCardRequested(u16, u8, u16),
     /// The user confirmed the confirm dialog.
     PendingActionConfirmed,
@@ -151,25 +143,20 @@ pub(crate) struct ColumnForm {
 /// What the card dialog does when it is submitted.
 pub(crate) enum CardFormMode {
     /// Holds the ID of the list and of the column that get the new card.
-    #[expect(dead_code)]
     Create(u16, u8),
     /// Holds the list ID first, the column ID second and the ID of the edited
     /// card third.
-    #[expect(dead_code)]
     Edit(u16, u8, u16),
 }
 
 /// The state of the open card dialog.
 pub(crate) struct CardForm {
     /// Whether the dialog creates a card or edits one.
-    #[expect(dead_code)]
     pub(crate) mode: CardFormMode,
     /// The text in the name field, not yet saved to the lists.
-    #[expect(dead_code)]
     pub(crate) name: String,
     /// The text of the description field, not yet saved to the lists. It is
     /// the state of the `text_editor` widget, which the view only borrows.
-    #[expect(dead_code)]
     pub(crate) description: text_editor::Content,
 }
 
@@ -182,7 +169,6 @@ pub(crate) enum MenuTarget {
     Column { list_id: u16, column_id: u8 },
     /// Holds the ID of the card, of its column and of its list, because card
     /// IDs are unique only within a column.
-    #[expect(dead_code)]
     Card {
         list_id: u16,
         column_id: u8,
@@ -211,7 +197,6 @@ pub(crate) enum PendingAction {
     /// Holds the ID of the column to delete and of its list.
     DeleteColumn { list_id: u16, column_id: u8 },
     /// Holds the ID of the card to delete, of its column and of its list.
-    #[expect(dead_code)]
     DeleteCard {
         list_id: u16,
         column_id: u8,
@@ -236,7 +221,6 @@ pub struct App {
     /// The column name dialog, when it is open.
     column_form: Option<ColumnForm>,
     /// The card dialog, when it is open.
-    #[expect(dead_code)]
     card_form: Option<CardForm>,
     /// The last known cursor position in the window, kept to place the
     /// context menu.
@@ -314,12 +298,14 @@ impl App {
                 self.selected_list = None;
                 self.list_form = None;
                 self.column_form = None;
+                self.card_form = None;
                 Task::none()
             }
             Message::SettingsOpened => {
                 self.current_screen = Screen::Settings;
                 self.list_form = None;
                 self.column_form = None;
+                self.card_form = None;
                 Task::none()
             }
             Message::ListSelected(list_id) => {
@@ -327,6 +313,7 @@ impl App {
                 self.current_screen = Screen::List;
                 self.list_form = None;
                 self.column_form = None;
+                self.card_form = None;
                 Task::none()
             }
             Message::CursorMoved(position) => {
@@ -407,36 +394,55 @@ impl App {
                 self.pending_action = Some(PendingAction::DeleteColumn { list_id, column_id });
                 Task::none()
             }
-            Message::CreateCardRequested(..) => {
-                // todo(app): open an empty card dialog and focuses the name field.
+            Message::CreateCardRequested(list_id, column_id) => {
+                self.card_form = Some(CardForm {
+                    mode: CardFormMode::Create(list_id, column_id),
+                    name: String::new(),
+                    description: text_editor::Content::new(),
+                });
+                operation::focus(card_form::CARD_NAME_ID)
+            }
+            Message::CardMenuOpened(list_id, column_id, card_id) => {
+                self.context_menu = Some(ContextMenu {
+                    target: MenuTarget::Card {
+                        list_id,
+                        column_id,
+                        card_id,
+                    },
+                    position: self.cursor_position,
+                });
                 Task::none()
             }
-            Message::CardMenuOpened(..) => {
-                // todo(app): open the context menu for the card.
+            Message::EditCardRequested(list_id, column_id, card_id) => {
+                self.request_card_edit(list_id, column_id, card_id)
+            }
+            Message::CardNameChanged(name) => {
+                if let Some(form) = &mut self.card_form {
+                    form.name = name;
+                }
                 Task::none()
             }
-            Message::EditCardRequested(..) => {
-                // todo(app): close the menu and opens the dialog with the card's texts.
-                Task::none()
-            }
-            Message::CardNameChanged(..) => {
-                // todo(app): store the text in the card dialog.
-                Task::none()
-            }
-            Message::CardDescriptionEdited(..) => {
-                // todo(app): apply the action to the description content.
+            Message::CardDescriptionEdited(action) => {
+                if let Some(form) = &mut self.card_form {
+                    form.description.perform(action);
+                }
                 Task::none()
             }
             Message::CardFormSubmitted => {
-                // todo(app): create or edit the card and closes the dialog.
+                self.submit_card_form();
                 Task::none()
             }
             Message::CardFormCancelled => {
-                // todo(app): close the card dialog.
+                self.card_form = None;
                 Task::none()
             }
-            Message::DeleteCardRequested(..) => {
-                // todo(app): close the menu and asks to confirm the deletion.
+            Message::DeleteCardRequested(list_id, column_id, card_id) => {
+                self.context_menu = None;
+                self.pending_action = Some(PendingAction::DeleteCard {
+                    list_id,
+                    column_id,
+                    card_id,
+                });
                 Task::none()
             }
             Message::PendingActionConfirmed => {
@@ -532,13 +538,17 @@ impl App {
             ));
         }
 
-        // The name dialogs are above the menu, so they cover the menu too.
+        // The form dialogs are above the menu, so they cover the menu too.
         if let Some(form) = &self.list_form {
             layers = layers.push(list_name::view(palette, form));
         }
 
         if let Some(form) = &self.column_form {
             layers = layers.push(column_name::view(palette, form));
+        }
+
+        if let Some(form) = &self.card_form {
+            layers = layers.push(card_form::view(palette, form));
         }
 
         // The confirm dialog is the last layer: it asks about an action that
@@ -649,9 +659,81 @@ impl App {
         }
     }
 
+    /// Closes the context menu and opens the card dialog with the current
+    /// name and description of the card, then focuses the name field. Does
+    /// nothing more when the list, the column or the card does not exist.
+    fn request_card_edit(&mut self, list_id: u16, column_id: u8, card_id: u16) -> Task<Message> {
+        self.context_menu = None;
+
+        let Some(card) = self
+            .lists
+            .as_ref()
+            .and_then(|lists| lists.get_by_id(list_id))
+            .and_then(|list| list.get_card_by_id(column_id, card_id))
+        else {
+            return Task::none();
+        };
+
+        self.card_form = Some(CardForm {
+            mode: CardFormMode::Edit(list_id, column_id, card_id),
+            name: card.get_name().to_owned(),
+            description: text_editor::Content::with_text(card.get_description()),
+        });
+
+        operation::focus(card_form::CARD_NAME_ID)
+    }
+
+    /// Creates or edits the card with the texts from the dialog and closes the
+    /// dialog. When the name is rejected, or the list, the column or the card
+    /// does not exist, the dialog stays open.
+    fn submit_card_form(&mut self) {
+        let (Some(lists), Some(form)) = (&mut self.lists, &mut self.card_form) else {
+            return;
+        };
+
+        let (CardFormMode::Create(list_id, _) | CardFormMode::Edit(list_id, _, _)) = form.mode;
+
+        let Some(list) = lists.get_mut_by_id(list_id) else {
+            return;
+        };
+
+        // The name goes first: when core rejects it, nothing has changed yet.
+        let named = match form.mode {
+            CardFormMode::Create(_, column_id) => list
+                .add_card(column_id, &form.name)
+                .map(|card_id| (column_id, card_id)),
+            CardFormMode::Edit(_, column_id, card_id) => list
+                .rename_card(column_id, card_id, &form.name)
+                .map(|()| (column_id, card_id)),
+        };
+
+        // On an error the form stays open, so the typed texts are not lost.
+        let Ok((column_id, card_id)) = named else {
+            return;
+        };
+
+        // The card exists from here on. If the description fails, the dialog
+        // stays open with its texts, and because it now edits that card,
+        // another submit cannot add a second one.
+        form.mode = CardFormMode::Edit(list_id, column_id, card_id);
+
+        // Stored as typed, with no trimming: `Content::text` of iced 0.14 puts
+        // line endings only between lines. It adds none at the end, and an
+        // empty editor gives an empty string, so there is nothing to undo.
+        let description = form.description.text();
+
+        if list
+            .change_card_description(column_id, card_id, &description)
+            .is_ok()
+        {
+            // todo(app/save): Mark App dirty here.
+            self.card_form = None;
+        }
+    }
+
     /// Runs the action that the confirm dialog approved and closes the dialog.
-    /// Does nothing more when the list or the column of the action does not
-    /// exist.
+    /// Does nothing more when the list, the column or the card of the action
+    /// does not exist.
     fn confirm_pending_action(&mut self) {
         // `take` empties the field, so the action cannot run twice.
         let Some(action) = self.pending_action.take() else {
@@ -679,8 +761,18 @@ impl App {
                     let _ = list.remove_column(column_id);
                 }
             }
-            PendingAction::DeleteCard { .. } => {
-                // todo(app): remove the card from its column.
+            PendingAction::DeleteCard {
+                list_id,
+                column_id,
+                card_id,
+            } => {
+                // todo(app/save): Mark App dirty here.
+                // Full Release (app/mode): skip in read-only mode.
+                if let Some(list) = lists.get_mut_by_id(list_id) {
+                    // `None` means a missing column or card, and then there is
+                    // nothing to delete.
+                    list.remove_card(column_id, card_id);
+                }
             }
         }
     }

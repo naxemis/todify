@@ -13,12 +13,10 @@ use crate::style::{self, Palette};
 use crate::widgets::button::Variant;
 
 /// The name field, for the focus task.
-#[expect(dead_code, reason = "Stage 4 focuses the field from App")]
 pub(crate) const CARD_NAME_ID: widget::Id = widget::Id::new("card-name");
 
 /// The dialog for `form` on its backdrop. It checks nothing: an empty name is
 /// for the app to refuse.
-#[expect(dead_code, reason = "Stage 4 adds the dialog to the window")]
 pub(crate) fn view<'a>(palette: Palette, form: &'a CardForm) -> Element<'a, Message> {
     let (title, submit_label) = match form.mode {
         CardFormMode::Create(..) => ("New card", "Create"),
