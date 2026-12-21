@@ -13,6 +13,8 @@ use crate::style::{self, Palette};
 pub(crate) enum Variant {
     Primary,
     Secondary,
+    /// For destructive actions.
+    Danger,
 }
 
 /// A button that emits `on_press`. With `fill` it takes the full width of its
@@ -36,6 +38,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         .style(move |_theme, status| match variant {
             Variant::Primary => style::button::primary(palette, status),
             Variant::Secondary => style::button::secondary(palette, status),
+            Variant::Danger => style::button::danger(palette, status),
         })
         .on_press(on_press)
         .into()

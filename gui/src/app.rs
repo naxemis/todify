@@ -10,7 +10,7 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-use crate::overlays::{context_menu, list_name};
+use crate::overlays::{confirm, context_menu, list_name};
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 
@@ -43,6 +43,12 @@ pub enum Message {
     ListFormSubmitted,
     /// The user closed the list name dialog without saving.
     ListFormCancelled,
+    /// The user chose "Delete" in the context menu; holds the list ID.
+    DeleteListRequested(u16),
+    /// The user confirmed the confirm dialog.
+    PendingActionConfirmed,
+    /// The user closed the confirm dialog without confirming.
+    PendingActionCancelled,
 }
 
 #[allow(dead_code)]
@@ -89,6 +95,13 @@ pub(crate) struct ListMenu {
     pub(crate) position: Point,
 }
 
+/// The action that the confirm dialog approves; the dialog itself does not
+/// see it.
+pub(crate) enum PendingAction {
+    /// Holds the ID of the list to delete.
+    DeleteList(u16),
+}
+
 #[allow(dead_code)]
 pub struct App {
     local_storage: Arc<LocalStorage>,
@@ -108,6 +121,8 @@ pub struct App {
     cursor_position: Point,
     /// The context menu of a list, when it is open.
     list_menu: Option<ListMenu>,
+    /// The action waiting for confirmation, when the confirm dialog is open.
+    pending_action: Option<PendingAction>,
 }
 
 impl App {
@@ -132,6 +147,7 @@ impl App {
                 list_form: None,
                 cursor_position: Point::ORIGIN,
                 list_menu: None,
+                pending_action: None,
             },
             load_lists_task,
         )
@@ -223,6 +239,19 @@ impl App {
                 self.list_form = None;
                 Task::none()
             }
+            Message::DeleteListRequested(list_id) => {
+                self.list_menu = None;
+                self.pending_action = Some(PendingAction::DeleteList(list_id));
+                Task::none()
+            }
+            Message::PendingActionConfirmed => {
+                self.confirm_pending_action();
+                Task::none()
+            }
+            Message::PendingActionCancelled => {
+                self.pending_action = None;
+                Task::none()
+            }
         }
     }
 
@@ -241,7 +270,7 @@ impl App {
             .into()
     }
 
-    /// The current screen with the open menu and the list name dialog over it.
+    /// The current screen with the open menu and dialogs over it.
     fn window_content<'a>(&'a self, lists: &'a ListManager) -> Element<'a, Message> {
         let palette = self.theme.palette();
 
@@ -259,15 +288,47 @@ impl App {
         if let Some(menu) = &self.list_menu {
             layers = layers.push(context_menu::view(
                 palette,
-                [("Rename", Message::RenameListRequested(menu.list_id))],
+                [
+                    (
+                        "Rename",
+                        context_menu::ItemKind::Normal,
+                        Message::RenameListRequested(menu.list_id),
+                    ),
+                    (
+                        "Delete",
+                        context_menu::ItemKind::Danger,
+                        Message::DeleteListRequested(menu.list_id),
+                    ),
+                ],
                 menu.position,
                 Message::ListMenuClosed,
             ));
         }
 
-        // The dialog is the last layer, so it covers the menu too.
+        // The dialog is above the menu, so it covers the menu too.
         if let Some(form) = &self.list_form {
             layers = layers.push(list_name::view(palette, form));
+        }
+
+        // The confirm dialog is the last layer: it asks about an action that
+        // cannot be undone, so nothing may cover it or take clicks past it.
+        if let Some(PendingAction::DeleteList(list_id)) = self.pending_action
+            && let Some(list) = lists.get_by_id(list_id)
+        {
+            let message = format!(
+                "“{}” and all its cards will be deleted. This cannot be undone.",
+                list.get_name()
+            );
+
+            layers = layers.push(confirm::view(
+                palette,
+                "Delete list?",
+                message,
+                "Delete",
+                true,
+                Message::PendingActionConfirmed,
+                Message::PendingActionCancelled,
+            ));
         }
 
         mouse_area(layers).on_move(Message::CursorMoved).into()
@@ -310,6 +371,29 @@ impl App {
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
             self.list_form = None;
+        }
+    }
+
+    /// Runs the action that the confirm dialog approved and closes the dialog.
+    /// Does nothing more when the list of the action does not exist.
+    fn confirm_pending_action(&mut self) {
+        // `take` empties the field, so the action cannot run twice.
+        let Some(action) = self.pending_action.take() else {
+            return;
+        };
+
+        let Some(lists) = &mut self.lists else {
+            return;
+        };
+
+        match action {
+            PendingAction::DeleteList(list_id) => {
+                // todo(app/save): Mark App dirty here.
+                // Full Release (app/mode): skip in read-only mode.
+                if lists.remove(list_id).is_some() && self.selected_list == Some(list_id) {
+                    self.selected_list = None;
+                }
+            }
         }
     }
 

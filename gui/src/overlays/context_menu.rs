@@ -9,14 +9,22 @@ use iced::{Element, Length, Point, Rectangle, Vector, alignment, padding};
 
 use crate::style::{self, Palette};
 
+/// The look of an item.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ItemKind {
+    Normal,
+    /// Marks a destructive action.
+    Danger,
+}
+
 /// The menu at `position`, over a transparent layer that covers the window.
 ///
-/// `items` are `(label, message)` pairs in display order. A click on the layer
+/// Each item is `(label, kind, message)`, in display order. A click on the layer
 /// emits `on_close`. The result is meant to be a layer of a `stack` that covers
 /// the whole window.
 pub(crate) fn view<'a, Message: Clone + 'a>(
     palette: Palette,
-    items: impl IntoIterator<Item = (&'a str, Message)>,
+    items: impl IntoIterator<Item = (&'a str, ItemKind, Message)>,
     position: Point,
     on_close: Message,
 ) -> Element<'a, Message> {
@@ -27,7 +35,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     let items = column(
         items
             .into_iter()
-            .map(|(label, message)| item(palette, label, message)),
+            .map(|(label, kind, message)| item(palette, label, kind, message)),
     );
 
     // The CSS box of the mockup counts the border outside the padding.
@@ -50,6 +58,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
 fn item<'a, Message: Clone + 'a>(
     palette: Palette,
     label: &'a str,
+    kind: ItemKind,
     message: Message,
 ) -> Element<'a, Message> {
     let label = text(label)
@@ -66,7 +75,10 @@ fn item<'a, Message: Clone + 'a>(
         .width(Length::Fill)
         .height(style::ROW_HEIGHT)
         .padding(padding::horizontal(style::ROW_PADDING_X))
-        .style(move |_theme, status| style::context_menu::item(palette, status))
+        .style(move |_theme, status| match kind {
+            ItemKind::Normal => style::context_menu::item(palette, status),
+            ItemKind::Danger => style::context_menu::danger_item(palette, status),
+        })
         .on_press(message)
         .into()
 }
