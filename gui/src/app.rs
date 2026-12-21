@@ -32,7 +32,7 @@ pub enum Message {
     /// The user right-clicked a list in the sidebar; holds its ID.
     ListMenuOpened(u16),
     /// The user clicked outside the open context menu.
-    ListMenuClosed,
+    ContextMenuClosed,
     /// The user asked to create a list; opens the list name dialog.
     CreateListRequested,
     /// The user chose "Rename" in the context menu; holds the list ID.
@@ -86,10 +86,17 @@ pub(crate) struct ListForm {
     pub(crate) name: String,
 }
 
-/// The open context menu of a list in the sidebar.
-pub(crate) struct ListMenu {
-    /// The list the menu acts on.
-    pub(crate) list_id: u16,
+/// What the context menu acts on.
+pub(crate) enum MenuTarget {
+    /// Holds the ID of the list.
+    List(u16),
+    // todo(app): A Column target comes with feat/gui-columns stage 2, a Card target with feat/gui-cards.
+}
+
+/// The open context menu.
+pub(crate) struct ContextMenu {
+    /// What the menu acts on.
+    pub(crate) target: MenuTarget,
     /// Where the menu opens: the cursor position when it was opened, not the
     /// current one.
     pub(crate) position: Point,
@@ -119,8 +126,8 @@ pub struct App {
     /// The last known cursor position in the window, kept to place the
     /// context menu.
     cursor_position: Point,
-    /// The context menu of a list, when it is open.
-    list_menu: Option<ListMenu>,
+    /// The context menu, when it is open.
+    context_menu: Option<ContextMenu>,
     /// The action waiting for confirmation, when the confirm dialog is open.
     pending_action: Option<PendingAction>,
 }
@@ -146,7 +153,7 @@ impl App {
                 theme: ThemeId::default(),
                 list_form: None,
                 cursor_position: Point::ORIGIN,
-                list_menu: None,
+                context_menu: None,
                 pending_action: None,
             },
             load_lists_task,
@@ -207,14 +214,14 @@ impl App {
                 Task::none()
             }
             Message::ListMenuOpened(list_id) => {
-                self.list_menu = Some(ListMenu {
-                    list_id,
+                self.context_menu = Some(ContextMenu {
+                    target: MenuTarget::List(list_id),
                     position: self.cursor_position,
                 });
                 Task::none()
             }
-            Message::ListMenuClosed => {
-                self.list_menu = None;
+            Message::ContextMenuClosed => {
+                self.context_menu = None;
                 Task::none()
             }
             Message::CreateListRequested => {
@@ -240,7 +247,7 @@ impl App {
                 Task::none()
             }
             Message::DeleteListRequested(list_id) => {
-                self.list_menu = None;
+                self.context_menu = None;
                 self.pending_action = Some(PendingAction::DeleteList(list_id));
                 Task::none()
             }
@@ -285,23 +292,27 @@ impl App {
         // reset the state of the screen, such as the scroll of the sidebar.
         let mut layers = stack![screen].width(Length::Fill).height(Length::Fill);
 
-        if let Some(menu) = &self.list_menu {
-            layers = layers.push(context_menu::view(
-                palette,
-                [
+        if let Some(menu) = &self.context_menu {
+            let items = match menu.target {
+                MenuTarget::List(list_id) => [
                     (
                         "Rename",
                         context_menu::ItemKind::Normal,
-                        Message::RenameListRequested(menu.list_id),
+                        Message::RenameListRequested(list_id),
                     ),
                     (
                         "Delete",
                         context_menu::ItemKind::Danger,
-                        Message::DeleteListRequested(menu.list_id),
+                        Message::DeleteListRequested(list_id),
                     ),
                 ],
+            };
+
+            layers = layers.push(context_menu::view(
+                palette,
+                items,
                 menu.position,
-                Message::ListMenuClosed,
+                Message::ContextMenuClosed,
             ));
         }
 
@@ -338,7 +349,7 @@ impl App {
     /// current name of the list, then focuses the field. Does nothing more
     /// when the list does not exist.
     fn request_list_rename(&mut self, list_id: u16) -> Task<Message> {
-        self.list_menu = None;
+        self.context_menu = None;
 
         let Some(list) = self
             .lists
