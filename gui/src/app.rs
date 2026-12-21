@@ -1,7 +1,7 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-use iced::widget::{container, mouse_area, operation, space, stack, text};
+use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
 use iced::{Element, Length, Point, Task};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,6 +62,35 @@ pub enum Message {
     /// The user chose "Delete" in the column context menu; holds the list ID
     /// first and the column ID second.
     DeleteColumnRequested(u16, u8),
+    /// The user clicked "Add card"; holds the list ID first and the column ID
+    /// second.
+    #[expect(dead_code)]
+    CreateCardRequested(u16, u8),
+    /// The user right-clicked a card; holds the list ID first, the column ID
+    /// second and the card ID third.
+    #[expect(dead_code)]
+    CardMenuOpened(u16, u8, u16),
+    /// The user chose "Edit" in the card context menu; holds the list ID
+    /// first, the column ID second and the card ID third.
+    #[expect(dead_code)]
+    EditCardRequested(u16, u8, u16),
+    /// The text in the card name field changed; holds the whole text.
+    #[expect(dead_code)]
+    CardNameChanged(String),
+    /// The user acted in the card description field; holds the editor action.
+    #[expect(dead_code)]
+    CardDescriptionEdited(text_editor::Action),
+    /// The user confirmed the card dialog, with its button or Enter in the
+    /// name field.
+    #[expect(dead_code)]
+    CardFormSubmitted,
+    /// The user closed the card dialog without saving.
+    #[expect(dead_code)]
+    CardFormCancelled,
+    /// The user chose "Delete" in the card context menu; holds the list ID
+    /// first, the column ID second and the card ID third.
+    #[expect(dead_code, reason = "The fields are read in stage 4")]
+    DeleteCardRequested(u16, u8, u16),
     /// The user confirmed the confirm dialog.
     PendingActionConfirmed,
     /// The user closed the confirm dialog without confirming.
@@ -119,6 +148,31 @@ pub(crate) struct ColumnForm {
     pub(crate) name: String,
 }
 
+/// What the card dialog does when it is submitted.
+pub(crate) enum CardFormMode {
+    /// Holds the ID of the list and of the column that get the new card.
+    #[expect(dead_code)]
+    Create(u16, u8),
+    /// Holds the list ID first, the column ID second and the ID of the edited
+    /// card third.
+    #[expect(dead_code)]
+    Edit(u16, u8, u16),
+}
+
+/// The state of the open card dialog.
+pub(crate) struct CardForm {
+    /// Whether the dialog creates a card or edits one.
+    #[expect(dead_code)]
+    pub(crate) mode: CardFormMode,
+    /// The text in the name field, not yet saved to the lists.
+    #[expect(dead_code)]
+    pub(crate) name: String,
+    /// The text of the description field, not yet saved to the lists. It is
+    /// the state of the `text_editor` widget, which the view only borrows.
+    #[expect(dead_code)]
+    pub(crate) description: text_editor::Content,
+}
+
 /// What the context menu acts on.
 pub(crate) enum MenuTarget {
     /// Holds the ID of the list.
@@ -126,7 +180,14 @@ pub(crate) enum MenuTarget {
     /// Holds the ID of the column and of its list, because column IDs are
     /// unique only within a list.
     Column { list_id: u16, column_id: u8 },
-    // todo(app): A Card target comes with feat/gui-cards.
+    /// Holds the ID of the card, of its column and of its list, because card
+    /// IDs are unique only within a column.
+    #[expect(dead_code)]
+    Card {
+        list_id: u16,
+        column_id: u8,
+        card_id: u16,
+    },
 }
 
 /// The open context menu.
@@ -145,7 +206,13 @@ pub(crate) enum PendingAction {
     DeleteList(u16),
     /// Holds the ID of the column to delete and of its list.
     DeleteColumn { list_id: u16, column_id: u8 },
-    // todo(app): A DeleteCard action comes with feat/gui-cards.
+    /// Holds the ID of the card to delete, of its column and of its list.
+    #[expect(dead_code)]
+    DeleteCard {
+        list_id: u16,
+        column_id: u8,
+        card_id: u16,
+    },
 }
 
 #[allow(dead_code)]
@@ -164,6 +231,9 @@ pub struct App {
     list_form: Option<ListForm>,
     /// The column name dialog, when it is open.
     column_form: Option<ColumnForm>,
+    /// The card dialog, when it is open.
+    #[expect(dead_code)]
+    card_form: Option<CardForm>,
     /// The last known cursor position in the window, kept to place the
     /// context menu.
     cursor_position: Point,
@@ -194,6 +264,7 @@ impl App {
                 theme: ThemeId::default(),
                 list_form: None,
                 column_form: None,
+                card_form: None,
                 cursor_position: Point::ORIGIN,
                 context_menu: None,
                 pending_action: None,
@@ -332,6 +403,38 @@ impl App {
                 self.pending_action = Some(PendingAction::DeleteColumn { list_id, column_id });
                 Task::none()
             }
+            Message::CreateCardRequested(..) => {
+                // todo(app): open an empty card dialog and focuses the name field.
+                Task::none()
+            }
+            Message::CardMenuOpened(..) => {
+                // todo(app): open the context menu for the card.
+                Task::none()
+            }
+            Message::EditCardRequested(..) => {
+                // todo(app): close the menu and opens the dialog with the card's texts.
+                Task::none()
+            }
+            Message::CardNameChanged(..) => {
+                // todo(app): store the text in the card dialog.
+                Task::none()
+            }
+            Message::CardDescriptionEdited(..) => {
+                // todo(app): apply the action to the description content.
+                Task::none()
+            }
+            Message::CardFormSubmitted => {
+                // todo(app): create or edit the card and closes the dialog.
+                Task::none()
+            }
+            Message::CardFormCancelled => {
+                // todo(app): close the card dialog.
+                Task::none()
+            }
+            Message::DeleteCardRequested(..) => {
+                // todo(app): close the menu and asks to confirm the deletion.
+                Task::none()
+            }
             Message::PendingActionConfirmed => {
                 self.confirm_pending_action();
                 Task::none()
@@ -397,6 +500,22 @@ impl App {
                         "Delete",
                         context_menu::ItemKind::Danger,
                         Message::DeleteColumnRequested(list_id, column_id),
+                    ),
+                ],
+                MenuTarget::Card {
+                    list_id,
+                    column_id,
+                    card_id,
+                } => [
+                    (
+                        "Edit",
+                        context_menu::ItemKind::Normal,
+                        Message::EditCardRequested(list_id, column_id, card_id),
+                    ),
+                    (
+                        "Delete",
+                        context_menu::ItemKind::Danger,
+                        Message::DeleteCardRequested(list_id, column_id, card_id),
                     ),
                 ],
             };
@@ -556,6 +675,9 @@ impl App {
                     let _ = list.remove_column(column_id);
                 }
             }
+            PendingAction::DeleteCard { .. } => {
+                // todo(app): remove the card from its column.
+            }
         }
     }
 
@@ -575,7 +697,7 @@ impl App {
 
 /// The title and the message of the confirm dialog for `action`. Each action
 /// words its own message, because what is lost with it differs. `None` when
-/// that list or column does not exist.
+/// that list, column or card does not exist.
 fn confirmation_text(
     lists: &ListManager,
     action: &PendingAction,
@@ -599,6 +721,22 @@ fn confirmation_text(
                     format!(
                         "“{}” and all its cards will be deleted. This cannot be undone.",
                         column.get_name()
+                    ),
+                )
+            }),
+        PendingAction::DeleteCard {
+            list_id,
+            column_id,
+            card_id,
+        } => lists
+            .get_by_id(list_id)
+            .and_then(|list| list.get_card_by_id(column_id, card_id))
+            .map(|card| {
+                (
+                    "Delete card?",
+                    format!(
+                        "“{}” will be deleted. This cannot be undone.",
+                        card.get_name()
                     ),
                 )
             }),
