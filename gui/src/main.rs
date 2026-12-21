@@ -2,12 +2,6 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/gui-confirm-dialog
-// todo(overlays/confirm): Add a confirmation dialog with a message and confirm/cancel buttons.
-// todo(app): Store the pending action in App; the dialog never knows what it controls.
-// todo(overlays/context_menu): Add a "Delete" item to the list menu that asks for confirmation first.
-// todo(app): Deleting the selected list clears the selection.
-
 // Branch: feat/mockups-board-editing
 // todo(mockups/widgets/table): Add an "Add column" button where the next column would be, also on an empty list.
 // todo(mockups/widgets/table): Add an "Add card" button under the last card of each column, also in an empty column.
