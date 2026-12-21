@@ -23,7 +23,7 @@ use crate::widgets::button::Variant;
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The lists were read from disk at startup.
+    /// The lists were read from disk, at startup or on a retry.
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
     /// The startup snapshot of the loaded lists was written.
     StartupSnapshotSaved(Result<(), Arc<StorageError>>),
@@ -43,6 +43,8 @@ pub enum Message {
     ErrorDismissed,
     /// The user asked to repeat what failed, from the error dialog.
     ErrorRetryRequested,
+    /// The user chose to quit, from the load error dialog.
+    QuitRequested,
     /// The user went to Home; this clears the selected list.
     HomeOpened,
     /// The user opened Settings.
@@ -144,7 +146,6 @@ enum Warning {
     StartupSnapshotFailed(Arc<StorageError>),
 }
 
-#[allow(dead_code)]
 enum Error {
     ListsLoadFailed(Arc<StorageError>),
     /// The lists could not be saved; the changes are only in memory.
@@ -328,36 +329,30 @@ impl App {
     pub fn new() -> (Self, Task<Message>) {
         let local_storage = Arc::new(LocalStorage::new().unwrap());
 
-        let for_load_lists_task = Arc::clone(&local_storage);
-        let load_lists_task = Task::perform(
-            async move { for_load_lists_task.load_lists().map_err(Arc::new) },
-            Message::ListsLoaded,
-        );
+        let app = Self {
+            local_storage,
+            current_screen: Screen::Home,
+            lists: None,
+            dirty: false,
+            save_in_progress: false,
+            pending_close: None,
+            close_question: None,
+            warnings: Vec::new(),
+            current_error: None,
+            selected_list: None,
+            theme: ThemeId::default(),
+            list_form: None,
+            column_form: None,
+            card_form: None,
+            cursor_position: Point::ORIGIN,
+            cursor_movement: Vector::ZERO,
+            context_menu: None,
+            pending_action: None,
+            drag: None,
+        };
+        let load_lists_task = app.load_lists_task();
 
-        (
-            Self {
-                local_storage,
-                current_screen: Screen::Home,
-                lists: None,
-                dirty: false,
-                save_in_progress: false,
-                pending_close: None,
-                close_question: None,
-                warnings: Vec::new(),
-                current_error: None,
-                selected_list: None,
-                theme: ThemeId::default(),
-                list_form: None,
-                column_form: None,
-                card_form: None,
-                cursor_position: Point::ORIGIN,
-                cursor_movement: Vector::ZERO,
-                context_menu: None,
-                pending_action: None,
-                drag: None,
-            },
-            load_lists_task,
-        )
+        (app, load_lists_task)
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -485,16 +480,16 @@ impl App {
                 self.current_error = None;
                 Task::none()
             }
-            // `take` closes the dialog; a new failure opens it again.
+            // `take` closes the dialog at once, so a second click finds nothing
+            // to repeat; a new failure opens it again.
             Message::ErrorRetryRequested => match self.current_error.take() {
                 Some(Error::ListsSaveFailed(_)) => self.save_lists_task(),
-                // No load retry yet, so the error is put back.
-                Some(load_error @ Error::ListsLoadFailed(_)) => {
-                    self.current_error = Some(load_error);
-                    Task::none()
-                }
+                Some(Error::ListsLoadFailed(_)) => self.load_lists_task(),
                 None => Task::none(),
             },
+            // Only the load error sends it. The lists are not loaded then, so
+            // there are no unsaved changes to ask about.
+            Message::QuitRequested => iced::exit(),
             Message::HomeOpened => {
                 self.current_screen = Screen::Home;
                 self.selected_list = None;
@@ -719,7 +714,10 @@ impl App {
 
         let content: Element<'_, Message> = match &self.lists {
             Some(lists) => self.window_content(lists),
-            None => space().into(),
+            // Without lists there is only the load error, or nothing while
+            // they load.
+            // Full Release (screens/welcome): the loading screen goes here.
+            None => self.error_layer().unwrap_or_else(|| space().into()),
         };
 
         container(content)
@@ -845,7 +843,7 @@ impl App {
     }
 
     /// The error dialog for the current error, as a layer of the window.
-    /// `None` without an error, and for a load error, which has no dialog yet.
+    /// `None` without an error.
     fn error_layer(&self) -> Option<Element<'_, Message>> {
         let palette = self.theme.palette();
 
@@ -861,7 +859,19 @@ impl App {
                     ("Retry", Variant::Primary, Message::ErrorRetryRequested),
                 ],
             )),
-            Error::ListsLoadFailed(_) => None,
+            Error::ListsLoadFailed(storage_error) => Some(error::view(
+                palette,
+                "Could not load lists",
+                "The lists file is damaged or cannot be read. Retry, or quit and leave the \
+                 file unchanged.",
+                Some(error_detail(storage_error)),
+                // Full Release (overlays/error): read-only and work-anyway
+                // buttons replace "Quit".
+                [
+                    ("Quit", Variant::Secondary, Message::QuitRequested),
+                    ("Retry", Variant::Primary, Message::ErrorRetryRequested),
+                ],
+            )),
         }
     }
 
@@ -1247,6 +1257,18 @@ impl App {
             // depend on read-only; the working mode decides whether the item
             // may move.
         }
+    }
+
+    /// Starts reading the lists from disk in the background, at startup and on
+    /// a retry. When the load fails, `lists.json` keeps its content; a backup
+    /// that loads replaces it.
+    fn load_lists_task(&self) -> Task<Message> {
+        let storage_clone = Arc::clone(&self.local_storage);
+
+        Task::perform(
+            async move { storage_clone.load_lists().map_err(Arc::new) },
+            Message::ListsLoaded,
+        )
     }
 
     fn startup_snapshot_task(&self, list_manager: ListManager) -> Task<Message> {
