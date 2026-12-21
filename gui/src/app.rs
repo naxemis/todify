@@ -712,6 +712,9 @@ impl App {
             return;
         };
 
+        // todo(app/save): Mark App dirty here. Not after the description: the
+        // name is already stored, also when the description then fails.
+
         // The card exists from here on. If the description fails, the dialog
         // stays open with its texts, and because it now edits that card,
         // another submit cannot add a second one.
@@ -726,7 +729,6 @@ impl App {
             .change_card_description(column_id, card_id, &description)
             .is_ok()
         {
-            // todo(app/save): Mark App dirty here.
             self.card_form = None;
         }
     }
