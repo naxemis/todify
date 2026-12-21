@@ -2,13 +2,6 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/gui-cards
-// todo(app): Let the context menu target a card too.
-// todo(widgets/table): Add the "Add card" button under the last card of each column, also in an empty column.
-// todo(overlays/card_form): Add the card dialog with name and description fields for create and edit.
-// todo(app): Open the card context menu with "Edit" and "Delete" on a right click on a card.
-// todo(app): Deleting a card asks for confirmation first.
-
 // Branch: feat/gui-board-drag
 // todo(app): Store the dragged column or card in App, with where it came from and the current drop place.
 // todo(widgets/table): Start a drag on a press on a column name or a card, and report the drop place under the cursor.
