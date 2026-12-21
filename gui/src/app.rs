@@ -661,6 +661,21 @@ impl App {
         }
     }
 
+    /// The title of the window: the app name and, when there is something to
+    /// tell, the save status. A running save goes first, also with newer
+    /// changes: they are saved right after it.
+    pub fn title(&self) -> String {
+        let title = if self.save_in_progress {
+            "Todify | Saving..."
+        } else if self.dirty {
+            "Todify | Unsaved"
+        } else {
+            "Todify"
+        };
+
+        title.to_owned()
+    }
+
     /// The events that no widget reports: the release that ends a drag, the
     /// keyboard shortcuts and the request to close the window. A release comes
     /// from here, not from a `mouse_area`, which stays silent when the cursor
