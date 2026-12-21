@@ -43,7 +43,8 @@ pub enum Message {
     ErrorDismissed,
     /// The user asked to repeat what failed, from the error dialog.
     ErrorRetryRequested,
-    /// The user chose to quit, from the load error dialog.
+    /// The user chose to quit, from the dialog of an error that stops the
+    /// start.
     QuitRequested,
     /// The user went to Home; this clears the selected list.
     HomeOpened,
@@ -147,6 +148,9 @@ enum Warning {
 }
 
 enum Error {
+    /// The data folder could not be opened or created, so there is no storage
+    /// and nothing was loaded.
+    DataFolderUnavailable(Arc<StorageError>),
     ListsLoadFailed(Arc<StorageError>),
     /// The lists could not be saved; the changes are only in memory.
     ListsSaveFailed(Arc<StorageError>),
@@ -285,7 +289,9 @@ pub(crate) enum Drag {
 
 #[allow(dead_code)]
 pub struct App {
-    local_storage: Arc<LocalStorage>,
+    /// `None` when the data folder could not be opened; every load tries to
+    /// open it again.
+    local_storage: Option<Arc<LocalStorage>>,
     current_screen: Screen,
     lists: Option<ListManager>,
     /// Whether the lists differ from the data last handed off for saving.
@@ -327,10 +333,8 @@ pub struct App {
 
 impl App {
     pub fn new() -> (Self, Task<Message>) {
-        let local_storage = Arc::new(LocalStorage::new().unwrap());
-
-        let app = Self {
-            local_storage,
+        let mut app = Self {
+            local_storage: None,
             current_screen: Screen::Home,
             lists: None,
             dirty: false,
@@ -484,11 +488,13 @@ impl App {
             // to repeat; a new failure opens it again.
             Message::ErrorRetryRequested => match self.current_error.take() {
                 Some(Error::ListsSaveFailed(_)) => self.save_lists_task(),
-                Some(Error::ListsLoadFailed(_)) => self.load_lists_task(),
+                Some(Error::DataFolderUnavailable(_) | Error::ListsLoadFailed(_)) => {
+                    self.load_lists_task()
+                }
                 None => Task::none(),
             },
-            // Only the load error sends it. The lists are not loaded then, so
-            // there are no unsaved changes to ask about.
+            // Only the errors that stop the start send it. The lists are not
+            // loaded then, so there are no unsaved changes to ask about.
             Message::QuitRequested => iced::exit(),
             Message::HomeOpened => {
                 self.current_screen = Screen::Home;
@@ -714,8 +720,8 @@ impl App {
 
         let content: Element<'_, Message> = match &self.lists {
             Some(lists) => self.window_content(lists),
-            // Without lists there is only the load error, or nothing while
-            // they load.
+            // Without lists there is only the error that stopped the start, or
+            // nothing while they load.
             // Full Release (screens/welcome): the loading screen goes here.
             None => self.error_layer().unwrap_or_else(|| space().into()),
         };
@@ -848,6 +854,15 @@ impl App {
         let palette = self.theme.palette();
 
         match self.current_error.as_ref()? {
+            // Full Release (core/local_storage/lock): a lock held by another
+            // instance needs its own title and message.
+            Error::DataFolderUnavailable(storage_error) => Some(error::view(
+                palette,
+                "Could not open the data folder",
+                "Todify cannot open or create the folder for its files. Retry, or quit.",
+                Some(error_detail(storage_error)),
+                startup_error_buttons(),
+            )),
             Error::ListsSaveFailed(storage_error) => Some(error::view(
                 palette,
                 "Could not save lists",
@@ -867,10 +882,7 @@ impl App {
                 Some(error_detail(storage_error)),
                 // Full Release (overlays/error): read-only and work-anyway
                 // buttons replace "Quit".
-                [
-                    ("Quit", Variant::Secondary, Message::QuitRequested),
-                    ("Retry", Variant::Primary, Message::ErrorRetryRequested),
-                ],
+                startup_error_buttons(),
             )),
         }
     }
@@ -1260,10 +1272,24 @@ impl App {
     }
 
     /// Starts reading the lists from disk in the background, at startup and on
-    /// a retry. When the load fails, `lists.json` keeps its content; a backup
-    /// that loads replaces it.
-    fn load_lists_task(&self) -> Task<Message> {
-        let storage_clone = Arc::clone(&self.local_storage);
+    /// a retry. Opens the storage first when there is none; if that fails, sets
+    /// the error and starts nothing. When the load fails, `lists.json` keeps its
+    /// content; a backup that loads replaces it.
+    fn load_lists_task(&mut self) -> Task<Message> {
+        let storage_clone = match &self.local_storage {
+            Some(storage) => Arc::clone(storage),
+            None => match LocalStorage::new() {
+                Ok(storage) => {
+                    let storage = Arc::new(storage);
+                    self.local_storage = Some(Arc::clone(&storage));
+                    storage
+                }
+                Err(error) => {
+                    self.current_error = Some(Error::DataFolderUnavailable(Arc::new(error)));
+                    return Task::none();
+                }
+            },
+        };
 
         Task::perform(
             async move { storage_clone.load_lists().map_err(Arc::new) },
@@ -1271,8 +1297,14 @@ impl App {
         )
     }
 
+    /// Starts writing the startup snapshot of the loaded lists in the
+    /// background.
     fn startup_snapshot_task(&self, list_manager: ListManager) -> Task<Message> {
-        let storage_clone = Arc::clone(&self.local_storage);
+        // Loaded lists always have storage, so this never skips their snapshot.
+        let Some(storage) = &self.local_storage else {
+            return Task::none();
+        };
+        let storage_clone = Arc::clone(storage);
 
         Task::perform(
             async move {
@@ -1300,8 +1332,15 @@ impl App {
             return Task::none();
         };
 
+        // Loaded lists always have storage, so this never drops a change. It
+        // comes before `dirty` and `save_in_progress` change: a return after
+        // them would leave a save marked as running forever.
+        let Some(storage) = &self.local_storage else {
+            return Task::none();
+        };
+
         let list_manager = lists.clone();
-        let storage_clone = Arc::clone(&self.local_storage);
+        let storage_clone = Arc::clone(storage);
 
         // Cleared now, not after the save: a change made while the save runs
         // sets it again, so that change is not lost.
@@ -1365,6 +1404,14 @@ fn shortcut_message(event: Event, _status: event::Status, _window: window::Id) -
             .is_some_and(|letter| letter.eq_ignore_ascii_case(&'s'));
 
     is_save.then_some(Message::SaveRequested)
+}
+
+/// The buttons of the dialogs for the errors that stop the start.
+fn startup_error_buttons() -> [(&'static str, Variant, Message); 2] {
+    [
+        ("Quit", Variant::Secondary, Message::QuitRequested),
+        ("Retry", Variant::Primary, Message::ErrorRetryRequested),
+    ]
 }
 
 /// The technical detail of `error`, shown under the message of the error
