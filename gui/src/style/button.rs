@@ -1,7 +1,9 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-//! Button styles, one function per variant of `mockups/src/widgets/Button.vue`.
+//! Button styles, one function per variant of `mockups/src/widgets/Button.vue`,
+//! and the dimmed "Add card" of a dragged column from
+//! `mockups/src/widgets/Table.vue`.
 //!
 //! Every variant has the radius [`BUTTON_RADIUS`], no border and no shadow.
 //!
@@ -63,6 +65,16 @@ pub fn secondary(palette: Palette, status: button::Status) -> button::Style {
             ..Default::default()
         },
         ..Default::default()
+    }
+}
+
+/// [`secondary`] on a dragged column: `.column.source .add` in `Table.vue`.
+///
+/// The text keeps `drag_source_text` in every status.
+pub fn secondary_drag_source(palette: Palette, status: button::Status) -> button::Style {
+    button::Style {
+        text_color: palette.drag_source_text,
+        ..secondary(palette, status)
     }
 }
 

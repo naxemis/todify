@@ -9,7 +9,7 @@ use iced::{Element, Length, padding};
 use todify_core::managers::list_manager::ListManager;
 use todify_core::models::list::List;
 
-use crate::app::Message;
+use crate::app::{Drag, Message};
 use crate::screens::sidebar_layout;
 use crate::style::{self, Palette};
 use crate::widgets::table;
@@ -20,9 +20,10 @@ pub(crate) fn view<'a>(
     palette: Palette,
     lists: &'a ListManager,
     selected_list: Option<u16>,
+    drag: Option<&Drag>,
 ) -> Element<'a, Message> {
     let content = match selected_list.and_then(|id| lists.get_by_id(id)) {
-        Some(list) => list_content(palette, list),
+        Some(list) => list_content(palette, list, drag),
         None => empty_state(palette),
     };
 
@@ -31,8 +32,8 @@ pub(crate) fn view<'a>(
 
 /// The header with the list name and, under it, the board. There is no spacing
 /// between them: the gap comes from the top padding of the table.
-fn list_content<'a>(palette: Palette, list: &'a List) -> Element<'a, Message> {
-    column![header(list), table::view(palette, list)].into()
+fn list_content<'a>(palette: Palette, list: &'a List, drag: Option<&Drag>) -> Element<'a, Message> {
+    column![header(list), table::view(palette, list, drag)].into()
 }
 
 /// The list name on one line, clipped without an ellipsis. The bottom padding is

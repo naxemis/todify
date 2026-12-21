@@ -13,6 +13,8 @@ use crate::style::{self, Palette};
 pub(crate) enum Variant {
     Primary,
     Secondary,
+    /// [`Variant::Secondary`] on a dragged column.
+    SecondaryDragSource,
     /// For destructive actions.
     Danger,
 }
@@ -43,6 +45,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         .style(move |_theme, status| match variant {
             Variant::Primary => style::button::primary(palette, status),
             Variant::Secondary => style::button::secondary(palette, status),
+            Variant::SecondaryDragSource => style::button::secondary_drag_source(palette, status),
             Variant::Danger => style::button::danger(palette, status),
         })
         .on_press(on_press)

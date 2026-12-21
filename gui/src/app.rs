@@ -2,7 +2,10 @@
 // AGPL 3.0
 
 use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
-use iced::{Element, Length, Point, Task};
+use iced::{
+    Element, Event, Length, Point, Subscription, Task, Vector, event, mouse, touch, window,
+};
+use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::Arc;
 use todify_core::errors::storage_error::StorageError;
@@ -87,6 +90,24 @@ pub enum Message {
     PendingActionConfirmed,
     /// The user closed the confirm dialog without confirming.
     PendingActionCancelled,
+    /// The user pressed the left mouse button on a column name; holds the list
+    /// ID first and the column ID second.
+    ColumnDragStarted(u16, u8),
+    /// The user pressed the left mouse button on a card; holds the list ID
+    /// first, the column ID second and the card ID third.
+    CardDragStarted(u16, u8, u16),
+    /// The cursor entered a place on the board. Holds first the final position
+    /// of a dragged column; over "Add column" it is the last position. Holds
+    /// second the ID of the target column and the final position of a dragged
+    /// card in it; `None` over "Add column". Positions are those in the order
+    /// that the board shows during the drag, so over the dragged item itself
+    /// they are its current place.
+    DropPlaceHovered(u8, Option<(u8, u16)>),
+    /// The cursor left the board.
+    DropPlaceLeft,
+    /// The user released the left mouse button or lifted a finger, anywhere:
+    /// also outside the window after a press inside it.
+    DragReleased,
 }
 
 #[allow(dead_code)]
@@ -204,6 +225,33 @@ pub(crate) enum PendingAction {
     },
 }
 
+/// The dragged column or card, where it comes from and where it would be
+/// dropped. A drop place holds the final position of the dragged item, the one
+/// that core takes. `None` means that the cursor is outside the board, and then
+/// the item is shown at its original place.
+pub(crate) enum Drag {
+    /// A dragged column.
+    Column {
+        list_id: u16,
+        column_id: u8,
+        /// The final position of the column, from 0 to the number of columns
+        /// minus 1. `None` when the cursor is outside the board.
+        drop_index: Option<u8>,
+    },
+    /// A dragged card.
+    Card {
+        list_id: u16,
+        /// The column that the card comes from.
+        column_id: u8,
+        card_id: u16,
+        /// The ID of the target column first and the final position of the
+        /// card in it second: from 0 to the number of its cards minus 1 in the
+        /// source column, from 0 to the number of its cards in another one.
+        /// `None` when the cursor is outside the board.
+        target: Option<(u8, u16)>,
+    },
+}
+
 #[allow(dead_code)]
 pub struct App {
     local_storage: Arc<LocalStorage>,
@@ -223,12 +271,17 @@ pub struct App {
     /// The card dialog, when it is open.
     card_form: Option<CardForm>,
     /// The last known cursor position in the window, kept to place the
-    /// context menu.
+    /// context menu and to measure the cursor movement.
     cursor_position: Point,
+    /// The last cursor movement: the newest position minus the previous one.
+    /// During a drag its direction decides which drop places are accepted.
+    cursor_movement: Vector,
     /// The context menu, when it is open.
     context_menu: Option<ContextMenu>,
     /// The action waiting for confirmation, when the confirm dialog is open.
     pending_action: Option<PendingAction>,
+    /// The column or card being dragged, from the press on it to the release.
+    drag: Option<Drag>,
 }
 
 impl App {
@@ -254,8 +307,10 @@ impl App {
                 column_form: None,
                 card_form: None,
                 cursor_position: Point::ORIGIN,
+                cursor_movement: Vector::ZERO,
                 context_menu: None,
                 pending_action: None,
+                drag: None,
             },
             load_lists_task,
         )
@@ -299,6 +354,7 @@ impl App {
                 self.list_form = None;
                 self.column_form = None;
                 self.card_form = None;
+                self.drag = None;
                 Task::none()
             }
             Message::SettingsOpened => {
@@ -306,6 +362,7 @@ impl App {
                 self.list_form = None;
                 self.column_form = None;
                 self.card_form = None;
+                self.drag = None;
                 Task::none()
             }
             Message::ListSelected(list_id) => {
@@ -314,9 +371,11 @@ impl App {
                 self.list_form = None;
                 self.column_form = None;
                 self.card_form = None;
+                self.drag = None;
                 Task::none()
             }
             Message::CursorMoved(position) => {
+                self.cursor_movement = position - self.cursor_position;
                 self.cursor_position = position;
                 Task::none()
             }
@@ -453,7 +512,39 @@ impl App {
                 self.pending_action = None;
                 Task::none()
             }
+            Message::ColumnDragStarted(list_id, column_id) => {
+                self.start_column_drag(list_id, column_id);
+                Task::none()
+            }
+            Message::CardDragStarted(list_id, column_id, card_id) => {
+                self.start_card_drag(list_id, column_id, card_id);
+                Task::none()
+            }
+            Message::DropPlaceHovered(column_index, card_target) => {
+                self.hover_drop_place(column_index, card_target);
+                Task::none()
+            }
+            Message::DropPlaceLeft => {
+                match &mut self.drag {
+                    Some(Drag::Column { drop_index, .. }) => *drop_index = None,
+                    Some(Drag::Card { target, .. }) => *target = None,
+                    None => {}
+                }
+                Task::none()
+            }
+            Message::DragReleased => {
+                self.finish_drag();
+                Task::none()
+            }
         }
+    }
+
+    /// The events that no widget reports. A release comes from here, not from a
+    /// `mouse_area`, which stays silent when the cursor is outside it, also
+    /// outside the window. It listens without a drag too: a quick click can
+    /// press and release before a new subscription starts.
+    pub fn subscription(&self) -> Subscription<Message> {
+        event::listen_with(release_message)
     }
 
     pub fn view(&self) -> Element<'_, Message> {
@@ -478,7 +569,7 @@ impl App {
         let screen = match self.current_screen {
             Screen::Welcome => text("todify").into(),
             Screen::Home => home::view(palette, lists),
-            Screen::List => list::view(palette, lists, self.selected_list),
+            Screen::List => list::view(palette, lists, self.selected_list, self.drag.as_ref()),
             Screen::Settings => settings::view(palette),
         };
 
@@ -779,6 +870,156 @@ impl App {
         }
     }
 
+    /// Starts dragging the column, with its own place as the drop place: the
+    /// cursor is already over it, so no hover message comes for it. Does
+    /// nothing during another drag, or when the list or the column does not
+    /// exist.
+    fn start_column_drag(&mut self, list_id: u16, column_id: u8) {
+        if self.drag.is_some() {
+            return;
+        }
+
+        let Some(column) = self
+            .lists
+            .as_ref()
+            .and_then(|lists| lists.get_by_id(list_id))
+            .and_then(|list| list.get_column_by_id(column_id))
+        else {
+            return;
+        };
+
+        self.drag = Some(Drag::Column {
+            list_id,
+            column_id,
+            drop_index: Some(column.get_place()),
+        });
+    }
+
+    /// Starts dragging the card, with its own place as the drop place: the
+    /// cursor is already over it, so no hover message comes for it. Does
+    /// nothing during another drag, or when the list, the column or the card
+    /// does not exist.
+    fn start_card_drag(&mut self, list_id: u16, column_id: u8, card_id: u16) {
+        if self.drag.is_some() {
+            return;
+        }
+
+        let Some(card) = self
+            .lists
+            .as_ref()
+            .and_then(|lists| lists.get_by_id(list_id))
+            .and_then(|list| list.get_card_by_id(column_id, card_id))
+        else {
+            return;
+        };
+
+        self.drag = Some(Drag::Card {
+            list_id,
+            column_id,
+            card_id,
+            target: Some((column_id, card.get_place())),
+        });
+    }
+
+    /// Takes the hovered place as the drop place of the drag, unless it would
+    /// move the item against the cursor. A place is taken when there is none
+    /// yet, when it is in another column than the current card target, or when
+    /// it follows the last cursor movement. Does nothing without a drag.
+    fn hover_drop_place(&mut self, column_index: u8, card_target: Option<(u8, u16)>) {
+        // Why the direction matters: a dragged item that is shorter than its
+        // neighbor swaps places with it, which puts the cursor over the
+        // neighbor again, and the neighbor would send the item straight back.
+        //
+        // Which movement this is: `MouseArea` of iced updates its content
+        // first, so on a cursor move the hover arrives ahead of `CursorMoved`
+        // from the root area, and this is the previous movement. A hover caused
+        // only by the new layout arrives with no new movement, so this is still
+        // the movement that led to the swap.
+        let movement = self.cursor_movement;
+
+        match &mut self.drag {
+            Some(Drag::Column { drop_index, .. }) => {
+                if drop_index
+                    .is_none_or(|current| follows_cursor(current, column_index, movement.x))
+                {
+                    *drop_index = Some(column_index);
+                }
+            }
+            Some(Drag::Card { target, .. }) => {
+                // "Add column" holds no cards, so the last target stays.
+                let Some((new_column_id, new_place)) = card_target else {
+                    return;
+                };
+
+                if target.is_none_or(|(column_id, place)| {
+                    column_id != new_column_id || follows_cursor(place, new_place, movement.y)
+                }) {
+                    *target = card_target;
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Ends the drag and moves the dragged column or card to its drop place.
+    /// Without a drag or a drop place, or when the list, the column or the card
+    /// no longer exists, nothing moves.
+    fn finish_drag(&mut self) {
+        // `take` empties the field, so the drag cannot be finished twice.
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+
+        let Some(lists) = &mut self.lists else {
+            return;
+        };
+
+        // On a core error the item stays where it is. That is enough: the
+        // indexes come from the view, and the data does not change during a drag.
+        let moved = match drag {
+            Drag::Column {
+                list_id,
+                column_id,
+                drop_index: Some(drop_index),
+            } => {
+                let Some(list) = lists.get_mut_by_id(list_id) else {
+                    return;
+                };
+
+                list.move_column_to(column_id, drop_index).is_ok()
+            }
+            Drag::Card {
+                list_id,
+                column_id,
+                card_id,
+                target: Some((target_column_id, target_place)),
+            } => {
+                let Some(list) = lists.get_mut_by_id(list_id) else {
+                    return;
+                };
+
+                // The returned card ID is not needed: the GUI does not keep it.
+                list.move_card_to_column(column_id, card_id, target_column_id, target_place)
+                    .is_ok()
+            }
+            // No drop place: the cursor is outside the board, so the drag is
+            // cancelled.
+            Drag::Column {
+                drop_index: None, ..
+            }
+            | Drag::Card { target: None, .. } => false,
+        };
+
+        if moved {
+            // todo(app/save): Mark App dirty here. A drop on the item's own
+            // place, such as after a plain click, gets here too and changes
+            // nothing.
+            // Full Release (app/mode): the mockup says that dragging does not
+            // depend on read-only; the working mode decides whether the item
+            // may move.
+        }
+    }
+
     fn startup_snapshot_task(&self, list_manager: ListManager) -> Task<Message> {
         let storage_clone = Arc::clone(&self.local_storage);
 
@@ -791,6 +1032,30 @@ impl App {
             Message::StartupSnapshotSaved,
         )
     }
+}
+
+/// Whether going from the place `current` to the place `new` agrees with
+/// `movement`, the cursor movement along the axis of those places. No movement
+/// on that axis allows both directions: otherwise entering a card from the
+/// side, such as from the gap between columns, would never work.
+fn follows_cursor<T: Ord>(current: T, new: T, movement: f32) -> bool {
+    match new.cmp(&current) {
+        Ordering::Greater => movement >= 0.0,
+        Ordering::Less => movement <= 0.0,
+        Ordering::Equal => true,
+    }
+}
+
+/// [`Message::DragReleased`] when `event` releases the left mouse button or
+/// lifts a finger. The status is ignored: a widget that captures the release,
+/// such as a button, must not leave the drag running.
+fn release_message(event: Event, _status: event::Status, _window: window::Id) -> Option<Message> {
+    matches!(
+        event,
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerLifted { .. })
+    )
+    .then_some(Message::DragReleased)
 }
 
 /// The title and the message of the confirm dialog for `action`. Each action

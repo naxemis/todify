@@ -2,12 +2,6 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/gui-board-drag
-// todo(app): Store the dragged column or card in App, with where it came from and the current drop place.
-// todo(widgets/table): Start a drag on a press on a column name or a card, and report the drop place under the cursor.
-// todo(app): On release, move the column or the card to the drop place; a release outside the board cancels the drag.
-// todo(widgets/table): Show the dragged item and the drop place as in the mockup.
-
 // Branch: feat/gui-save
 // todo(app/save): Mark App dirty on data change.
 // todo(app/save): Save on Ctrl+S and on window close.
@@ -48,6 +42,7 @@ pub mod widgets;
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title("Todify")
+        .subscription(App::subscription)
         // Fonts from mockups/public/fonts, the mockups' --font-family.
         // Both weights are registered because Iced falls back silently.
         .font(include_bytes!("../assets/fonts/Inter-Regular.ttf"))
