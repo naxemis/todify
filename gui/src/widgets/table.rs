@@ -3,11 +3,12 @@
 
 //! The table of a list, from `mockups/src/widgets/Table.vue`: a kanban board with
 //! the columns side by side. It emits [`Message::CreateColumnRequested`] from the
-//! "Add column" button and [`Message::ColumnMenuOpened`] on a right click on a
-//! column name.
+//! "Add column" button, [`Message::CreateCardRequested`] from the "Add card"
+//! button of a column, [`Message::ColumnMenuOpened`] on a right click on a column
+//! name and [`Message::CardMenuOpened`] on a right click on a card.
 
-use iced::widget::{column, container, mouse_area, row, scrollable, text};
-use iced::{Element, Length, alignment, widget::text::Wrapping};
+use iced::widget::{column, container, mouse_area, row, scrollable, stack, text, text::Wrapping};
+use iced::{Element, Length, Padding, alignment};
 use std::iter;
 use todify_core::models::card::Card;
 use todify_core::models::column::Column;
@@ -45,13 +46,15 @@ pub(crate) fn view<'a>(palette: Palette, list: &'a List) -> Element<'a, Message>
         .into()
 }
 
-/// One column: its name and its cards. A right click on the name opens the menu
-/// of the column.
+/// One column: its name, its cards and the "Add card" button. A right click on
+/// the name opens the menu of the column.
 fn board_column<'a>(
     palette: Palette,
     list_id: u16,
     column_data: &'a Column,
 ) -> Element<'a, Message> {
+    let column_id = column_data.get_id();
+
     let name = text(column_data.get_name())
         .size(style::FONT_SIZE_CAPTION)
         .font(style::FONT_SEMIBOLD)
@@ -63,30 +66,45 @@ fn board_column<'a>(
     // todo(widgets/table): feat/gui-board-drag starts a column drag on a left press
     // here.
     let name = mouse_area(container(name).width(Length::Fill))
-        .on_right_press(Message::ColumnMenuOpened(list_id, column_data.get_id()));
+        .on_right_press(Message::ColumnMenuOpened(list_id, column_id));
+
+    let mut content = column![name].spacing(style::CARD_GAP);
 
     let cards = column_data.get_all_cards();
 
-    let cards: Element<'a, Message> = if cards.is_empty() {
-        // todo(widgets/table): feat/gui-cards replaces this with the "Add card" button.
-        caption(palette, "No cards")
-    } else {
-        column(cards.into_iter().map(|card| card_view(palette, card)))
-            .spacing(style::CARD_GAP)
-            .into()
-    };
+    if !cards.is_empty() {
+        let cards = column(
+            cards
+                .into_iter()
+                .map(|card| card_view(palette, list_id, column_id, card)),
+        )
+        .spacing(style::CARD_GAP);
 
-    // Shrink: the column grows with its cards and scrolls only when the board
-    // has no more room, like `max-height: 100%` in the mockup.
-    let card_list = scrollable(cards)
-        .height(Length::Shrink)
-        .style(move |_theme, status| style::scrollable::standard(palette, status));
+        // Shrink: the column grows with its cards and scrolls only when the
+        // board has no more room, like `max-height: 100%` in the mockup.
+        content = content.push(
+            scrollable(cards)
+                .height(Length::Shrink)
+                .style(move |_theme, status| style::scrollable::standard(palette, status)),
+        );
+    }
 
-    // todo(widgets/table): feat/gui-cards adds the "Add card" button here, below
-    // `card_list` and outside its scrollable.
-    let content = column![name, card_list].spacing(style::CARD_GAP);
+    let add_card = button::view(
+        palette,
+        Variant::Secondary,
+        "Add card",
+        true,
+        Message::CreateCardRequested(list_id, column_id),
+    );
 
-    column_box(palette, content.into())
+    // A `column` lays out its children in order, so many cards would take all the
+    // height and leave none for a button after them. The bottom padding keeps
+    // that room free, and the upper layer of the stack puts the button in it.
+    let above_button =
+        container(content).padding(Padding::ZERO.bottom(style::CARD_GAP + button::HEIGHT));
+    let add_card = container(add_card).align_bottom(Length::Fill);
+
+    column_box(palette, stack![above_button, add_card].into())
 }
 
 /// The box after the last column, shaped like a column, with the "Add column"
@@ -112,8 +130,14 @@ fn column_box<'a>(palette: Palette, content: Element<'a, Message>) -> Element<'a
         .into()
 }
 
-/// One card: its name and, when there is one, its description.
-fn card_view<'a>(palette: Palette, card: &'a Card) -> Element<'a, Message> {
+/// One card: its name and, when there is one, its description. A right click
+/// anywhere on it opens the menu of the card.
+fn card_view<'a>(
+    palette: Palette,
+    list_id: u16,
+    column_id: u8,
+    card: &'a Card,
+) -> Element<'a, Message> {
     let name = text(card.get_name())
         .size(style::FONT_SIZE_BODY)
         .wrapping(Wrapping::WordOrGlyph);
@@ -129,19 +153,13 @@ fn card_view<'a>(palette: Palette, card: &'a Card) -> Element<'a, Message> {
         );
     }
 
-    // todo(widgets/table): feat/gui-cards opens the card menu on a right click.
-    // todo(widgets/table): feat/gui-board-drag starts a card drag on a left press.
-    container(content)
+    let tile = container(content)
         .width(Length::Fill)
         .padding([style::CARD_PADDING_Y, style::CARD_PADDING_X])
-        .style(move |_theme| style::container::card(palette))
-        .into()
-}
+        .style(move |_theme| style::container::card(palette));
 
-/// Small secondary text, for the empty states.
-fn caption<'a>(palette: Palette, content: &'a str) -> Element<'a, Message> {
-    text(content)
-        .size(style::FONT_SIZE_CAPTION)
-        .style(move |_theme| style::text::secondary(palette))
+    // todo(widgets/table): feat/gui-board-drag starts a card drag on a left press.
+    mouse_area(tile)
+        .on_right_press(Message::CardMenuOpened(list_id, column_id, card.get_id()))
         .into()
 }

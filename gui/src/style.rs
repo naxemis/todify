@@ -32,6 +32,7 @@ pub mod dropdown;
 pub mod scrollable;
 pub mod sidebar;
 pub mod text;
+pub mod text_editor;
 pub mod text_field;
 
 use iced::{Color, Font, Shadow, Vector, color, font::Weight};

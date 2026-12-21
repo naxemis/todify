@@ -17,6 +17,10 @@ pub(crate) enum Variant {
     Danger,
 }
 
+/// The height of the button: one line of its label and the vertical padding.
+pub(crate) const HEIGHT: f32 =
+    style::FONT_SIZE_BODY * style::LINE_HEIGHT + 2.0 * style::BUTTON_PADDING_Y;
+
 /// A button that emits `on_press`. With `fill` it takes the full width of its
 /// parent and the label is aligned to the left.
 pub(crate) fn view<'a, Message: Clone + 'a>(
@@ -28,6 +32,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let label = text(label)
         .size(style::FONT_SIZE_BODY)
+        .line_height(text::LineHeight::Relative(style::LINE_HEIGHT))
         .wrapping(text::Wrapping::None);
 
     let width = if fill { Length::Fill } else { Length::Shrink };
