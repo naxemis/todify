@@ -2,15 +2,6 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/mockups-board-editing
-// todo(mockups/widgets/table): Add an "Add column" button where the next column would be, also on an empty list.
-// todo(mockups/widgets/table): Add an "Add card" button under the last card of each column, also in an empty column.
-// todo(mockups/widgets/table): Emit a context menu request on a right click on a column name or a card.
-// todo(mockups/overlays/column_name): Add the column name dialog for create and rename, like ListNameDialog.
-// todo(mockups/overlays/card_form): Add the card dialog with name and description fields for create and edit.
-// todo(mockups/widgets/table): Show a dragged column or card and the place where it will land.
-// todo(mockups/gallery): Add scenes for the new buttons, menus, dialogs, delete confirmations and drag states.
-
 // Branch: feat/gui-columns
 // todo(app): Let the context menu target a list or a column; the menu never knows what it controls.
 // todo(widgets/table): Add the "Add column" button after the last column, also on an empty list.
