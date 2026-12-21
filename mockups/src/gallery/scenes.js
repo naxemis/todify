@@ -306,7 +306,7 @@ function listScene(
     label,
     screen: List,
     props: { lists, selectedId, readOnly },
-    events: logEvents(['select', 'menu', 'home', 'settings']),
+    events: logEvents(['select', 'menu', 'home', 'settings', 'add-column', 'add-card']),
     ...(overlay && { overlay }),
   };
 }

@@ -1,31 +1,51 @@
 <!--
   Table widget: a kanban board of one list. Columns sit side by side, each
-  with its cards. It only displays the `list` prop: no state, no events.
+  with its name, its cards and an "Add card" button under the last card.
+  After the last column, where the next column would be, stands an "Add
+  column" button in a box shaped like a column (same width, padding, radius
+  and background). Both buttons are the shared Button widget (secondary
+  variant, `fill`).
+  Receives `list` (the list to show). Holds no state of its own. Emits
+  `add-column`, without a parameter, when "Add column" is clicked, and
+  `add-card` with the id of the column whose "Add card" was clicked. The
+  widget creates nothing itself; the parent decides what a click means.
+  Read-only does not hide the add buttons yet; decided with the working mode.
   The board scrolls horizontally and the cards of each column scroll
   vertically. This matches a horizontal `scrollable` with vertical
-  `scrollable`s in the columns in Iced.
+  `scrollable`s in the columns in Iced. The column name and "Add card" stay
+  outside the scrolling area of the cards, so "Add card" stays visible below
+  many cards.
+  Edge cases: a list without columns shows only the "Add column" box; a
+  column without cards shows only its name and "Add card"; long column and
+  card names wrap, also inside a word, instead of widening the column.
   Counterpart in the GUI: gui/src/widgets/table.rs.
 -->
 
 <script setup>
+import Button from './Button.vue';
+
 defineProps({
   /** @type {import('vue').PropType<import('../fixtures/model.js').List>} */
   list: { type: Object, required: true },
 });
+
+const emit = defineEmits(['add-column', 'add-card']);
 </script>
 
 <template>
   <div class="board">
-    <div v-if="list.columns.length === 0" class="empty-text">No columns yet</div>
     <div v-for="column in list.columns" :key="column.id" class="column">
       <div class="column-name">{{ column.name }}</div>
-      <div class="card-list">
-        <div v-if="column.cards.length === 0" class="empty-text">No cards</div>
+      <div v-if="column.cards.length > 0" class="card-list">
         <div v-for="card in column.cards" :key="card.id" class="card">
           <div class="card-name">{{ card.name }}</div>
           <div v-if="card.description !== ''" class="card-description">{{ card.description }}</div>
         </div>
       </div>
+      <Button class="add" variant="secondary" fill @click="emit('add-card', column.id)">Add card</Button>
+    </div>
+    <div class="column">
+      <Button class="add" variant="secondary" fill @click="emit('add-column')">Add column</Button>
     </div>
   </div>
 </template>
@@ -65,6 +85,7 @@ defineProps({
   color: var(--color-text-secondary);
 }
 
+/* The only scrolling part of a column; min-height lets it shrink below its content. */
 .card-list {
   min-height: 0;
   display: flex;
@@ -72,11 +93,6 @@ defineProps({
   gap: var(--card-gap);
   overflow-y: auto;
   overflow-x: hidden;
-}
-
-.empty-text {
-  font-size: var(--font-size-caption);
-  color: var(--color-text-secondary);
 }
 
 .card {
@@ -100,5 +116,10 @@ defineProps({
   overflow-wrap: anywhere;
   font-size: var(--font-size-caption);
   color: var(--color-text-secondary);
+}
+
+/* "Add card" and "Add column": keep their full height when the cards fill the column. */
+.add {
+  flex-shrink: 0;
 }
 </style>
