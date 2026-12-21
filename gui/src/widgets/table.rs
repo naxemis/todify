@@ -10,17 +10,18 @@
 //! [`Message::CardDragStarted`]. During a drag it also emits
 //! [`Message::DropPlaceHovered`] and [`Message::DropPlaceLeft`].
 //!
-//! The dragged column or card stays in its place, dimmed by colors only, and a
-//! slot shows where it will land. Iced keeps the state of a widget, such as the
-//! scroll of the cards, by its position among its siblings. So every column and
-//! card is wrapped together with the place for a slot before it, which holds an
-//! empty space when there is none, and no position changes when the slot moves.
+//! During a drag the board shows the order it will have after the release: the
+//! dragged column or card itself stands at its destination, dimmed by colors
+//! only. Iced keeps the state of a widget, such as the scroll of the cards, by
+//! its position among its siblings, and it has no keyed row. So when a dragged
+//! column changes places with another one, their cards swap scroll positions.
 
 use iced::widget::{
-    MouseArea, column, container, mouse_area, row, scrollable, space, stack, text, text::Wrapping,
+    MouseArea, column, container, keyed_column, mouse_area, row, scrollable, stack, text,
+    text::Wrapping,
 };
 use iced::{Element, Length, Padding, alignment};
-use std::iter;
+use std::{iter, ptr};
 use todify_core::models::card::Card;
 use todify_core::models::column::Column;
 use todify_core::models::list::List;
@@ -29,10 +30,28 @@ use crate::app::{Drag, Message};
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
 
-/// The columns of the list, in their order, then the "Add column" box. The board
-/// scrolls horizontally, the cards of each column vertically. The drop zones
-/// report the cursor only while `drag` is something. The dimming and the slot
-/// appear only when what `drag` names is in `list`.
+/// What a drag changes on the board. The default changes nothing.
+#[derive(Clone, Copy, Default)]
+struct Preview<'a> {
+    /// The ID of the dragged column.
+    dragged_column: Option<u8>,
+    dragged_card: Option<DraggedCard<'a>>,
+}
+
+#[derive(Clone, Copy)]
+struct DraggedCard<'a> {
+    card: &'a Card,
+    /// The column that holds the card in the list.
+    source_id: u8,
+    /// The ID of the target column first and the place of the card in it
+    /// second. `None` leaves the card at its original place.
+    destination: Option<(u8, u16)>,
+}
+
+/// The columns of the list, in the order of the preview, then the "Add column"
+/// box. The board scrolls horizontally, the cards of each column vertically.
+/// The drop zones report the cursor only while `drag` is something. The order
+/// and the colors change only when what `drag` names is in `list`.
 pub(crate) fn view<'a>(
     palette: Palette,
     list: &'a List,
@@ -40,38 +59,39 @@ pub(crate) fn view<'a>(
 ) -> Element<'a, Message> {
     let list_id = list.get_id();
     let dragging = drag.is_some();
+    let preview = drag
+        .and_then(|drag| drag_in_list(list, drag))
+        .map(|drag| preview_of(list, drag))
+        .unwrap_or_default();
 
-    let shown = drag.and_then(|drag| drag_in_list(list, drag));
-    let slot_index = match shown {
-        Some(&Drag::Column { drop_index, .. }) => drop_index,
-        _ => None,
-    };
-    // The slot before the box at `index`, with the gap between the two.
-    let slot_before = |index: Option<u8>| {
-        let slot = index
-            .filter(|&index| slot_index == Some(index))
-            .map(|index| column_slot(palette, index));
+    let mut all_columns = list.get_all_columns();
 
-        slot_or_space(slot, Padding::ZERO.right(style::BOARD_COLUMN_GAP))
-    };
+    if let Some(&Drag::Column {
+        column_id,
+        drop_index: Some(drop_index),
+        ..
+    }) = drag
+        && preview.dragged_column == Some(column_id)
+    {
+        move_column(&mut all_columns, column_id, usize::from(drop_index));
+    }
 
-    let all_columns = list.get_all_columns();
-
-    // The number of columns stands for "Add column". A full list has one column
-    // more than `u8` can count, and then the box reports nothing.
-    let column_count = u8::try_from(all_columns.len()).ok();
-    let on_add_column = column_count
+    // "Add column" stands for the last place. A list without columns has none,
+    // and nothing in it can be dragged.
+    let on_add_column = all_columns
+        .len()
+        .checked_sub(1)
+        .and_then(|last| u8::try_from(last).ok())
         .filter(|_| dragging)
-        .map(|count| Message::DropPlaceHovered(count, None));
+        .map(|last| Message::DropPlaceHovered(last, None));
     let add_column = drop_zone(mouse_area(add_column_box(palette, list_id)), on_add_column);
-
-    let add_column = row![slot_before(column_count), add_column];
 
     let columns = all_columns
         .into_iter()
-        .map(|column| {
-            let content = board_column(palette, list_id, column, dragging, shown);
-            row![slot_before(Some(column.get_place())), content].into()
+        .enumerate()
+        .map(|(index, column)| {
+            let place = u8::try_from(index).ok().filter(|_| dragging);
+            board_column(palette, list_id, column, place, preview)
         })
         .chain(iter::once(add_column.into()));
 
@@ -129,38 +149,72 @@ fn drag_in_list<'a>(list: &List, drag: &'a Drag) -> Option<&'a Drag> {
     found.then_some(drag)
 }
 
-/// The first child of a wrapper: `slot` with `gap` around it, or an empty space
-/// that takes no room. The gap is outside the zone of the slot.
-fn slot_or_space<'a>(slot: Option<Element<'a, Message>>, gap: Padding) -> Element<'a, Message> {
-    match slot {
-        Some(slot) => container(slot).padding(gap).into(),
-        None => space().into(),
+/// What `drag`, which must name things that are in `list`, changes on the
+/// board.
+fn preview_of<'a>(list: &'a List, drag: &Drag) -> Preview<'a> {
+    match *drag {
+        Drag::Column { column_id, .. } => Preview {
+            dragged_column: Some(column_id),
+            dragged_card: None,
+        },
+        Drag::Card {
+            column_id,
+            card_id,
+            target,
+            ..
+        } => Preview {
+            dragged_column: None,
+            dragged_card: list
+                .get_card_by_id(column_id, card_id)
+                .map(|card| DraggedCard {
+                    card,
+                    source_id: column_id,
+                    destination: target.filter(|&(target_id, place)| {
+                        // The places are counted without the dragged card.
+                        list.get_column_by_id(target_id).is_some_and(|target| {
+                            let others =
+                                target.get_all_cards().len() - usize::from(target_id == column_id);
+                            usize::from(place) <= others
+                        })
+                    }),
+                }),
+        },
     }
 }
 
-/// The empty box where the dragged column will land. It reports its own place,
-/// so it does not move away from under the cursor.
-fn column_slot<'a>(palette: Palette, drop_index: u8) -> Element<'a, Message> {
-    let slot = container(space())
-        .width(style::BOARD_COLUMN_WIDTH)
-        .height(Length::Fill)
-        .style(move |_theme| style::container::drop_slot_column(palette));
-
-    mouse_area(slot)
-        .on_enter(Message::DropPlaceHovered(drop_index, None))
-        .into()
+/// Moves the column with `column_id` to `index`. An index out of range changes
+/// nothing.
+fn move_column(columns: &mut Vec<&Column>, column_id: u8, index: usize) {
+    if index < columns.len()
+        && let Some(from) = columns
+            .iter()
+            .position(|column| column.get_id() == column_id)
+    {
+        let dragged = columns.remove(from);
+        columns.insert(index, dragged);
+    }
 }
 
-/// The empty box where the dragged card will land. Emits `on_enter` when the
-/// cursor enters it.
-fn card_slot<'a>(palette: Palette, on_enter: Message) -> Element<'a, Message> {
-    // todo(widgets/table): feat/gui-board-drag removes the card slot. The
-    // mockups dropped its height token, so until then it is only its outline.
-    let slot = container(space())
-        .width(Length::Fill)
-        .style(move |_theme| style::container::drop_slot_card(palette));
+/// The cards that the column draws, in the order of the preview.
+fn preview_cards<'a>(column: &'a Column, dragged: Option<DraggedCard<'a>>) -> Vec<&'a Card> {
+    let mut cards = column.get_all_cards();
 
-    mouse_area(slot).on_enter(on_enter).into()
+    if let Some(DraggedCard {
+        card: dragged,
+        source_id,
+        destination: Some((target_id, place)),
+    }) = dragged
+    {
+        // By reference, because card IDs repeat between columns.
+        if column.get_id() == source_id {
+            cards.retain(|&card| !ptr::eq(card, dragged));
+        }
+        if column.get_id() == target_id {
+            cards.insert(usize::from(place), dragged);
+        }
+    }
+
+    cards
 }
 
 /// Makes `area` emit `on_enter`, if there is one, when the cursor enters it. The
@@ -177,48 +231,22 @@ fn drop_zone<'a>(
 }
 
 /// One column: its name, its cards and the "Add card" button. A right click on
-/// the name opens the menu of the column, a left press starts its drag. `drag`
-/// is the drag of something in this list, and decides what is dimmed here and
-/// where the card slot stands.
+/// the name opens the menu of the column, a left press starts its drag. `place`
+/// is the place of the column on the board, given only during a drag; without it
+/// the drop zones report nothing.
 fn board_column<'a>(
     palette: Palette,
     list_id: u16,
     column_data: &'a Column,
-    dragging: bool,
-    drag: Option<&Drag>,
+    place: Option<u8>,
+    preview: Preview<'a>,
 ) -> Element<'a, Message> {
     let column_id = column_data.get_id();
-    // Places run from zero without gaps, so a place is also an index.
-    let column_index = column_data.get_place();
+    let dimmed = preview.dragged_column == Some(column_id);
 
-    let dimmed = matches!(
-        drag,
-        Some(&Drag::Column { column_id: id, .. }) if id == column_id
-    );
-    // Card IDs repeat between columns, so the column is compared too.
-    let dragged_card = match drag {
-        Some(&Drag::Card {
-            column_id: id,
-            card_id,
-            ..
-        }) if id == column_id => Some(card_id),
-        _ => None,
-    };
-    let slot_index = match drag {
-        Some(&Drag::Card {
-            target: Some((id, index)),
-            ..
-        }) if id == column_id => Some(index),
-        _ => None,
-    };
-
-    // The message of a zone where the slot stands before the card at
-    // `card_index`; none without a drag.
-    let on_hover = |card_index: u16| {
-        dragging.then_some(Message::DropPlaceHovered(
-            column_index,
-            Some((column_id, card_index)),
-        ))
+    // The message of a zone that stands for the card place `card_place`.
+    let on_hover = |card_place: u16| {
+        place.map(|place| Message::DropPlaceHovered(place, Some((column_id, card_place))))
     };
 
     let name = text(column_data.get_name())
@@ -242,37 +270,33 @@ fn board_column<'a>(
 
     let mut content = column![name].spacing(style::CARD_GAP);
 
-    let cards = column_data.get_all_cards();
-    let card_count = u16::try_from(cards.len()).ok();
-
-    // The slot that stands before the card at `index`, if it does.
-    let slot_at = |index: u16| {
-        slot_index
-            .filter(|&slot| slot == index)
-            .and_then(on_hover)
-            .map(|on_enter| card_slot(palette, on_enter))
+    let cards = preview_cards(column_data, preview.dragged_card);
+    let is_dragged = |card: &Card| {
+        preview
+            .dragged_card
+            .is_some_and(|dragged| ptr::eq(card, dragged.card))
     };
 
-    let mut items: Vec<Element<'a, Message>> = cards
-        .into_iter()
-        .map(|card| {
-            let slot = slot_or_space(
-                slot_at(card.get_place()),
-                Padding::ZERO.bottom(style::CARD_GAP),
-            );
-            let card_dimmed = dimmed || dragged_card == Some(card.get_id());
-            let on_enter = on_hover(card.get_place());
-            let card = card_view(palette, list_id, column_id, card, card_dimmed, on_enter);
+    // Below the cards is the place after all of them, not counting the dragged
+    // one.
+    let other_cards = cards.iter().filter(|&&card| !is_dragged(card)).count();
+    let below_place = u16::try_from(other_cards).ok();
 
-            column![slot, card].into()
-        })
-        .collect();
+    if !cards.is_empty() {
+        let items = cards.into_iter().enumerate().map(|(index, card)| {
+            // A dragged card drawn here may come from another column. Its
+            // messages still name that one.
+            let home_id = match preview.dragged_card {
+                Some(dragged) if ptr::eq(card, dragged.card) => dragged.source_id,
+                _ => column_id,
+            };
+            let card_dimmed = dimmed || is_dragged(card);
+            let on_enter = u16::try_from(index).ok().and_then(on_hover);
+            let view = card_view(palette, list_id, home_id, card, card_dimmed, on_enter);
 
-    // After the last card the slot is one more child, so it moves no other.
-    items.extend(card_count.and_then(slot_at));
-
-    if !items.is_empty() {
-        let cards = column(items).spacing(style::CARD_GAP);
+            ((home_id, card.get_id()), view)
+        });
+        let cards = keyed_column(items).spacing(style::CARD_GAP);
 
         // Shrink: the column grows with its cards and scrolls only when the
         // board has no more room, like `max-height: 100%` in the mockup.
@@ -306,7 +330,7 @@ fn board_column<'a>(
     // does not overlap the other zones. It cannot wrap the outer container,
     // which is as tall as the whole column.
     let below_cards = mouse_area(container(add_card).padding(Padding::ZERO.top(style::CARD_GAP)));
-    let below_cards = drop_zone(below_cards, card_count.and_then(on_hover));
+    let below_cards = drop_zone(below_cards, below_place.and_then(on_hover));
     let add_card = container(below_cards).align_bottom(Length::Fill);
 
     column_box(palette, stack![above_button, add_card].into(), dimmed)
