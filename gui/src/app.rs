@@ -450,6 +450,9 @@ impl App {
                 if self.save_in_progress {
                     self.pending_close = Some(window_id);
                 } else if self.dirty {
+                    // The question replaces the dialog of a failed save, so
+                    // there are never two dialogs about the same changes.
+                    self.current_error = None;
                     self.close_question = Some(CloseQuestion {
                         window_id,
                         save_failed: false,
