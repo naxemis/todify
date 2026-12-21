@@ -87,6 +87,50 @@ const LONG_CARD_DESCRIPTION = [
   'Soy milk is fine as a replacement, but only for the coffee, not for the pancakes on Sunday.',
 ].join('\n');
 
+// No fixture has an empty column next to a column with cards, so this set is
+// derived: the first list with the cards of its second column left out.
+const emptyTargetColumn = [
+  {
+    ...typicalLists[0],
+    columns: typicalLists[0].columns.map((column, index) =>
+      index === 1 ? { ...column, cards: [] } : column,
+    ),
+  },
+  ...typicalLists.slice(1),
+];
+
+/**
+ * Builds the `drag` prop for a dragged column of the first list of a set.
+ *
+ * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set shown by the scene
+ * @param {number} from - index of the dragged column
+ * @param {number} dropIndex - index the slot stands before
+ * @returns {import('../widgets/Table.vue').ColumnDrag}
+ */
+function columnDrag(lists, from, dropIndex) {
+  return { kind: 'column', columnId: lists[0].columns[from].id, dropIndex };
+}
+
+/**
+ * Builds the `drag` prop for the first card of the first column of the first
+ * list of a set.
+ *
+ * @param {ReadonlyArray<import('../fixtures/model.js').List>} lists - fixture set shown by the scene
+ * @param {number} to - index of the target column
+ * @param {number} dropIndex - index in the target column the slot stands before
+ * @returns {import('../widgets/Table.vue').CardDrag}
+ */
+function firstCardDrag(lists, to, dropIndex) {
+  const source = lists[0].columns[0];
+  return {
+    kind: 'card',
+    columnId: source.id,
+    cardId: source.cards[0].id,
+    targetColumnId: lists[0].columns[to].id,
+    dropIndex,
+  };
+}
+
 /**
  * Builds a ConfirmDialog overlay.
  *
@@ -396,6 +440,7 @@ function homeScene(id, label, lists, { readOnly = false, overlay } = {}) {
  * @param {Object} [options]
  * @param {number | null} [options.selectedId] - id of the selected list
  * @param {boolean} [options.readOnly] - value of the `readOnly` prop
+ * @param {import('../widgets/Table.vue').Drag | null} [options.drag] - value of the `drag` prop
  * @param {SceneOverlay} [options.overlay] - overlay on top of the screen
  * @returns {Scene}
  */
@@ -403,13 +448,13 @@ function listScene(
   id,
   label,
   lists,
-  { selectedId = lists[0].id, readOnly = false, overlay } = {},
+  { selectedId = lists[0].id, readOnly = false, drag = null, overlay } = {},
 ) {
   return {
     id,
     label,
     screen: List,
-    props: { lists, selectedId, readOnly },
+    props: { lists, selectedId, readOnly, drag },
     events: logEvents([
       'select',
       'menu',
@@ -419,6 +464,7 @@ function listScene(
       'add-card',
       'column-menu',
       'card-menu',
+      'drag-start',
     ]),
     ...(overlay && { overlay }),
   };
@@ -490,6 +536,28 @@ const records = [
   }),
   listScene('list-delete-card-confirm', 'List · delete card confirmation', typicalLists, {
     overlay: deleteCardConfirm(typicalLists[0].columns[0].cards[0].name),
+  }),
+  // The first column, to between the second and the third.
+  listScene('list-drag-column', 'List · drag column', typicalLists, {
+    drag: columnDrag(typicalLists, 0, 2),
+  }),
+  // The first column, to after the last one, before "Add column". The board
+  // has to be scrolled to the right to see the slot.
+  listScene('list-drag-column-to-end', 'List · drag column to the end', typicalLists, {
+    drag: columnDrag(typicalLists, 0, typicalLists[0].columns.length),
+  }),
+  // The first card of the first column, down to between its third and fourth
+  // card.
+  listScene('list-drag-card-same-column', 'List · drag card, same column', typicalLists, {
+    drag: firstCardDrag(typicalLists, 0, 3),
+  }),
+  // The first card of the first column, to between the two cards of the second.
+  listScene('list-drag-card-other-column', 'List · drag card, other column', typicalLists, {
+    drag: firstCardDrag(typicalLists, 1, 1),
+  }),
+  // The first card of the first column, into the empty second column.
+  listScene('list-drag-card-empty-column', 'List · drag card, empty column', emptyTargetColumn, {
+    drag: firstCardDrag(emptyTargetColumn, 1, 0),
   }),
   listScene('list-rename', 'List · rename list', typicalLists, {
     overlay: renameList(typicalLists[0].name),

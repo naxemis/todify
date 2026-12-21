@@ -8,8 +8,12 @@
   forwarded from SidebarLayout unchanged. Emits `add-column` (no parameter),
   `add-card` (id of the column), `column-menu` (id of the right-clicked column)
   and `card-menu` (`{ columnId, cardId }` of the right-clicked card), each
+  forwarded from Table unchanged. Also emits `drag-start`
+  (`{ kind: 'column', columnId }` or `{ kind: 'card', columnId, cardId }`),
   forwarded from Table unchanged. The screen has no state of its own: the
-  parent decides what is selected.
+  parent decides what is selected and what is dragged.
+  Receives `drag` (default null, nothing is dragged) and passes it to Table,
+  which describes its shape.
   The screen finds the selected list by `selectedId` in `lists`. When nothing is
   selected, or the id matches no list, it shows an empty state: "Select a list
   from the sidebar" (without the read-only label).
@@ -36,6 +40,8 @@ const props = defineProps({
   selectedId: { type: Number, default: null },
   /** True when the app runs in read-only mode: shows the "Read-only" label. */
   readOnly: { type: Boolean, default: false },
+  /** @type {import('vue').PropType<import('../widgets/Table.vue').Drag | null>} */
+  drag: { type: Object, default: null },
 });
 
 const emit = defineEmits([
@@ -47,6 +53,7 @@ const emit = defineEmits([
   'add-card',
   'column-menu',
   'card-menu',
+  'drag-start',
 ]);
 
 /** The list whose id is `selectedId`, or null when there is none. */
@@ -70,10 +77,12 @@ const selectedList = computed(() => props.lists.find((list) => list.id === props
       <div class="board">
         <Table
           :list="selectedList"
+          :drag="drag"
           @add-column="emit('add-column')"
           @add-card="emit('add-card', $event)"
           @column-menu="emit('column-menu', $event)"
           @card-menu="emit('card-menu', $event)"
+          @drag-start="emit('drag-start', $event)"
         />
       </div>
     </template>
