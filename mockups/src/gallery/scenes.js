@@ -218,6 +218,35 @@ const listMenu = menuOverlay(
   { x: 96, y: 64 },
 );
 
+// Placed as if the name of the first board column was right-clicked. The name
+// starts at x = 204 (--sidebar-width 180 + --window-padding 16 +
+// --board-column-padding 8) and y = 66 (header: --window-padding 16 + title
+// line 26; --window-padding 16 of the board; --board-column-padding 8). The
+// point is 12px right of and 6px below that corner.
+const columnMenu = menuOverlay(
+  {
+    items: [
+      { id: 'rename', label: 'Rename' },
+      { id: 'delete', label: 'Delete', danger: true },
+    ],
+  },
+  { x: 216, y: 72 },
+);
+
+// Placed as if the first card of the first board column was right-clicked. The
+// card starts at x = 204, like the column name, and y = 90 (name top 66 + name
+// line 16 + --card-gap 8). The point is 36px right of and 22px below that
+// corner.
+const cardMenu = menuOverlay(
+  {
+    items: [
+      { id: 'edit', label: 'Edit' },
+      { id: 'delete', label: 'Delete', danger: true },
+    ],
+  },
+  { x: 240, y: 112 },
+);
+
 const warningToast = toastOverlay({
   title: 'Lists recovered',
   message: 'Lists were recovered from a backup.',
@@ -306,7 +335,16 @@ function listScene(
     label,
     screen: List,
     props: { lists, selectedId, readOnly },
-    events: logEvents(['select', 'menu', 'home', 'settings', 'add-column', 'add-card']),
+    events: logEvents([
+      'select',
+      'menu',
+      'home',
+      'settings',
+      'add-column',
+      'add-card',
+      'column-menu',
+      'card-menu',
+    ]),
     ...(overlay && { overlay }),
   };
 }
@@ -354,6 +392,8 @@ const records = [
   listScene('list-many-lists', 'List · many lists', manyLists),
   listScene('list-read-only', 'List · read-only', typicalLists, { readOnly: true }),
   listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
+  listScene('list-column-menu', 'List · column menu', typicalLists, { overlay: columnMenu }),
+  listScene('list-card-menu', 'List · card menu', typicalLists, { overlay: cardMenu }),
   listScene('list-rename', 'List · rename list', typicalLists, {
     overlay: renameList(typicalLists[0].name),
   }),

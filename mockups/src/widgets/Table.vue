@@ -7,8 +7,11 @@
   variant, `fill`).
   Receives `list` (the list to show). Holds no state of its own. Emits
   `add-column`, without a parameter, when "Add column" is clicked, and
-  `add-card` with the id of the column whose "Add card" was clicked. The
-  widget creates nothing itself; the parent decides what a click means.
+  `add-card` with the id of the column whose "Add card" was clicked. Emits
+  `column-menu` with the id of the column whose name was right-clicked, and
+  `card-menu` with `{ columnId, cardId }` of the card that was right-clicked,
+  anywhere on the card; the browser menu does not open. The widget creates,
+  opens and selects nothing itself; the parent decides what a click means.
   Read-only does not hide the add buttons yet; decided with the working mode.
   The board scrolls horizontally and the cards of each column scroll
   vertically. This matches a horizontal `scrollable` with vertical
@@ -17,7 +20,9 @@
   many cards.
   Edge cases: a list without columns shows only the "Add column" box; a
   column without cards shows only its name and "Add card"; long column and
-  card names wrap, also inside a word, instead of widening the column.
+  card names wrap, also inside a word, instead of widening the column; a right
+  click on "Add column", "Add card" or the empty background of a column emits
+  nothing.
   Counterpart in the GUI: gui/src/widgets/table.rs.
 -->
 
@@ -29,15 +34,20 @@ defineProps({
   list: { type: Object, required: true },
 });
 
-const emit = defineEmits(['add-column', 'add-card']);
+const emit = defineEmits(['add-column', 'add-card', 'column-menu', 'card-menu']);
 </script>
 
 <template>
   <div class="board">
     <div v-for="column in list.columns" :key="column.id" class="column">
-      <div class="column-name">{{ column.name }}</div>
+      <div class="column-name" @contextmenu.prevent="emit('column-menu', column.id)">{{ column.name }}</div>
       <div v-if="column.cards.length > 0" class="card-list">
-        <div v-for="card in column.cards" :key="card.id" class="card">
+        <div
+          v-for="card in column.cards"
+          :key="card.id"
+          class="card"
+          @contextmenu.prevent="emit('card-menu', { columnId: column.id, cardId: card.id })"
+        >
           <div class="card-name">{{ card.name }}</div>
           <div v-if="card.description !== ''" class="card-description">{{ card.description }}</div>
         </div>
