@@ -14,8 +14,6 @@ use crate::style::{self, Palette};
 pub(crate) enum ItemKind {
     Normal,
     /// Marks a destructive action.
-    // Remove the allow once a menu has such an item, in stage 3.
-    #[allow(dead_code)]
     Danger,
 }
 

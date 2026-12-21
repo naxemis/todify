@@ -17,8 +17,6 @@ use crate::widgets::button::Variant;
 /// which emits `on_confirm`. With `danger` the confirm button is the danger
 /// variant. The result is meant to be a layer of a `stack` that covers the
 /// whole window.
-// Remove the allow once the dialog is wired up in stage 3.
-#[allow(dead_code)]
 pub(crate) fn view<'a, Message: Clone + 'a>(
     palette: Palette,
     title: &'a str,
