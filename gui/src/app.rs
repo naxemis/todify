@@ -10,7 +10,7 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-use crate::overlays::{confirm, context_menu, list_name};
+use crate::overlays::{column_name, confirm, context_menu, list_name};
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 
@@ -46,35 +46,21 @@ pub enum Message {
     /// The user chose "Delete" in the context menu; holds the list ID.
     DeleteListRequested(u16),
     /// The user clicked "Add column"; holds the list ID.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     CreateColumnRequested(u16),
     /// The user right-clicked a column name; holds the list ID first and the
     /// column ID second.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     ColumnMenuOpened(u16, u8),
     /// The user chose "Rename" in the column context menu; holds the list ID
     /// first and the column ID second.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     RenameColumnRequested(u16, u8),
     /// The text in the column name field changed; holds the whole text.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     ColumnNameChanged(String),
     /// The user confirmed the column name dialog, with its button or Enter.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     ColumnFormSubmitted,
     /// The user closed the column name dialog without saving.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     ColumnFormCancelled,
     /// The user chose "Delete" in the column context menu; holds the list ID
     /// first and the column ID second.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     DeleteColumnRequested(u16, u8),
     /// The user confirmed the confirm dialog.
     PendingActionConfirmed,
@@ -120,18 +106,12 @@ pub(crate) struct ListForm {
 /// What the column name dialog does when it is submitted.
 pub(crate) enum ColumnFormMode {
     /// Holds the ID of the list that gets the new column.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     Create(u16),
     /// Holds the list ID first and the ID of the renamed column second.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     Rename(u16, u8),
 }
 
 /// The state of the open column name dialog.
-// todo(app): Remove the allow in feat/gui-columns stage 4.
-#[allow(dead_code)]
 pub(crate) struct ColumnForm {
     /// Whether the dialog creates a column or renames one.
     pub(crate) mode: ColumnFormMode,
@@ -145,8 +125,6 @@ pub(crate) enum MenuTarget {
     List(u16),
     /// Holds the ID of the column and of its list, because column IDs are
     /// unique only within a list.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     Column { list_id: u16, column_id: u8 },
     // todo(app): A Card target comes with feat/gui-cards.
 }
@@ -166,8 +144,6 @@ pub(crate) enum PendingAction {
     /// Holds the ID of the list to delete.
     DeleteList(u16),
     /// Holds the ID of the column to delete and of its list.
-    // todo(app): Remove the allow in feat/gui-columns stage 4.
-    #[allow(dead_code)]
     DeleteColumn { list_id: u16, column_id: u8 },
     // todo(app): A DeleteCard action comes with feat/gui-cards.
 }
@@ -262,17 +238,20 @@ impl App {
                 self.current_screen = Screen::Home;
                 self.selected_list = None;
                 self.list_form = None;
+                self.column_form = None;
                 Task::none()
             }
             Message::SettingsOpened => {
                 self.current_screen = Screen::Settings;
                 self.list_form = None;
+                self.column_form = None;
                 Task::none()
             }
             Message::ListSelected(list_id) => {
                 self.selected_list = Some(list_id);
                 self.current_screen = Screen::List;
                 self.list_form = None;
+                self.column_form = None;
                 Task::none()
             }
             Message::CursorMoved(position) => {
@@ -317,14 +296,42 @@ impl App {
                 self.pending_action = Some(PendingAction::DeleteList(list_id));
                 Task::none()
             }
-            // todo(app): Handled in feat/gui-columns stage 4.
-            Message::CreateColumnRequested(..)
-            | Message::ColumnMenuOpened(..)
-            | Message::RenameColumnRequested(..)
-            | Message::ColumnNameChanged(..)
-            | Message::ColumnFormSubmitted
-            | Message::ColumnFormCancelled
-            | Message::DeleteColumnRequested(..) => Task::none(),
+            Message::CreateColumnRequested(list_id) => {
+                self.column_form = Some(ColumnForm {
+                    mode: ColumnFormMode::Create(list_id),
+                    name: String::new(),
+                });
+                operation::focus(column_name::COLUMN_NAME_ID)
+            }
+            Message::ColumnMenuOpened(list_id, column_id) => {
+                self.context_menu = Some(ContextMenu {
+                    target: MenuTarget::Column { list_id, column_id },
+                    position: self.cursor_position,
+                });
+                Task::none()
+            }
+            Message::RenameColumnRequested(list_id, column_id) => {
+                self.request_column_rename(list_id, column_id)
+            }
+            Message::ColumnNameChanged(name) => {
+                if let Some(form) = &mut self.column_form {
+                    form.name = name;
+                }
+                Task::none()
+            }
+            Message::ColumnFormSubmitted => {
+                self.submit_column_form();
+                Task::none()
+            }
+            Message::ColumnFormCancelled => {
+                self.column_form = None;
+                Task::none()
+            }
+            Message::DeleteColumnRequested(list_id, column_id) => {
+                self.context_menu = None;
+                self.pending_action = Some(PendingAction::DeleteColumn { list_id, column_id });
+                Task::none()
+            }
             Message::PendingActionConfirmed => {
                 self.confirm_pending_action();
                 Task::none()
@@ -402,24 +409,26 @@ impl App {
             ));
         }
 
-        // The dialog is above the menu, so it covers the menu too.
+        // The name dialogs are above the menu, so they cover the menu too.
         if let Some(form) = &self.list_form {
             layers = layers.push(list_name::view(palette, form));
         }
 
+        if let Some(form) = &self.column_form {
+            layers = layers.push(column_name::view(palette, form));
+        }
+
         // The confirm dialog is the last layer: it asks about an action that
         // cannot be undone, so nothing may cover it or take clicks past it.
-        if let Some(PendingAction::DeleteList(list_id)) = self.pending_action
-            && let Some(list) = lists.get_by_id(list_id)
+        if let Some(action) = &self.pending_action
+            && let Some((title, name)) = deletion_subject(lists, action)
         {
-            let message = format!(
-                "“{}” and all its cards will be deleted. This cannot be undone.",
-                list.get_name()
-            );
+            let message =
+                format!("“{name}” and all its cards will be deleted. This cannot be undone.");
 
             layers = layers.push(confirm::view(
                 palette,
-                "Delete list?",
+                title,
                 message,
                 "Delete",
                 true,
@@ -471,8 +480,58 @@ impl App {
         }
     }
 
+    /// Closes the context menu and opens the column name dialog with the
+    /// current name of the column, then focuses the field. Does nothing more
+    /// when the list or the column does not exist.
+    fn request_column_rename(&mut self, list_id: u16, column_id: u8) -> Task<Message> {
+        self.context_menu = None;
+
+        let Some(column) = self
+            .lists
+            .as_ref()
+            .and_then(|lists| lists.get_by_id(list_id))
+            .and_then(|list| list.get_column_by_id(column_id))
+        else {
+            return Task::none();
+        };
+
+        self.column_form = Some(ColumnForm {
+            mode: ColumnFormMode::Rename(list_id, column_id),
+            name: column.get_name().to_owned(),
+        });
+
+        operation::focus(column_name::COLUMN_NAME_ID)
+    }
+
+    /// Creates or renames the column with the name from the dialog and closes
+    /// the dialog. When the name is rejected, or the list or the column does
+    /// not exist, the dialog stays open.
+    fn submit_column_form(&mut self) {
+        let (Some(lists), Some(form)) = (&mut self.lists, &self.column_form) else {
+            return;
+        };
+
+        let (ColumnFormMode::Create(list_id) | ColumnFormMode::Rename(list_id, _)) = form.mode;
+
+        let Some(list) = lists.get_mut_by_id(list_id) else {
+            return;
+        };
+
+        let result = match form.mode {
+            ColumnFormMode::Create(_) => list.add_column(&form.name).map(|_| ()),
+            ColumnFormMode::Rename(_, column_id) => list.rename_column(column_id, &form.name),
+        };
+
+        // On an error the form stays open, so the typed name is not lost.
+        if result.is_ok() {
+            // todo(app/save): Mark App dirty here.
+            self.column_form = None;
+        }
+    }
+
     /// Runs the action that the confirm dialog approved and closes the dialog.
-    /// Does nothing more when the list of the action does not exist.
+    /// Does nothing more when the list or the column of the action does not
+    /// exist.
     fn confirm_pending_action(&mut self) {
         // `take` empties the field, so the action cannot run twice.
         let Some(action) = self.pending_action.take() else {
@@ -491,8 +550,14 @@ impl App {
                     self.selected_list = None;
                 }
             }
-            PendingAction::DeleteColumn { .. } => {
-                // todo(app): Handled in feat/gui-columns stage 4.
+            PendingAction::DeleteColumn { list_id, column_id } => {
+                // todo(app/save): Mark App dirty here.
+                // Full Release (app/mode): skip in read-only mode.
+                if let Some(list) = lists.get_mut_by_id(list_id) {
+                    // The only error is a missing column, and then there is
+                    // nothing to delete.
+                    let _ = list.remove_column(column_id);
+                }
             }
         }
     }
@@ -508,5 +573,22 @@ impl App {
             },
             Message::StartupSnapshotSaved,
         )
+    }
+}
+
+/// The title of the confirm dialog for `action` and the name of what it
+/// deletes. `None` when that list or column does not exist.
+fn deletion_subject<'a>(
+    lists: &'a ListManager,
+    action: &PendingAction,
+) -> Option<(&'static str, &'a str)> {
+    match *action {
+        PendingAction::DeleteList(list_id) => lists
+            .get_by_id(list_id)
+            .map(|list| ("Delete list?", list.get_name())),
+        PendingAction::DeleteColumn { list_id, column_id } => lists
+            .get_by_id(list_id)
+            .and_then(|list| list.get_column_by_id(column_id))
+            .map(|column| ("Delete column?", column.get_name())),
     }
 }

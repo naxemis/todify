@@ -13,14 +13,10 @@ use crate::style::{self, Palette};
 use crate::widgets::button::Variant;
 
 /// The name field, for the focus task.
-// todo(app): Remove the allow in feat/gui-columns stage 4.
-#[allow(dead_code)]
 pub(crate) const COLUMN_NAME_ID: widget::Id = widget::Id::new("column-name");
 
 /// The dialog for `form` on its backdrop. It checks nothing: an empty name is
 /// for the app to refuse.
-// todo(app): Remove the allow in feat/gui-columns stage 4.
-#[allow(dead_code)]
 pub(crate) fn view<'a>(palette: Palette, form: &'a ColumnForm) -> Element<'a, Message> {
     let (title, submit_label) = match form.mode {
         ColumnFormMode::Create(_) => ("New column", "Create"),
