@@ -4,11 +4,11 @@
   first, "Quit" next and "Save and close" last (the main action comes last).
   Receives `saveFailed` (default false). When true, the title and the message
   say that the lists could not be saved, otherwise that they are not saved yet,
-  and the last button is "Try again" instead of "Save and close". "Cancel" is
+  and the last button is "Retry" instead of "Save and close". "Cancel" is
   the secondary variant, "Quit" the danger one and the last button the primary
   one. Holds no state of its own.
   Emits `choose` with "cancel", "quit" or "save", passing the frame's event on
-  unchanged; "Try again" is "save" too.
+  unchanged; "Retry" is "save" too.
   It is built on Dialog.vue and has no look of its own. It does not save or
   close anything; the caller decides what each choice means.
   Edge cases: the three buttons must fit in one row, because the frame does not
@@ -31,14 +31,14 @@ const title = computed(() => (props.saveFailed ? 'Could not save lists' : 'Unsav
 
 const message = computed(() =>
   props.saveFailed
-    ? 'Your changes are still here. Try again, or quit without saving them.'
+    ? 'Your changes are still here. Retry, or quit without saving them.'
     : 'Your changes are not saved. If you quit now, they will be lost.',
 );
 
 const buttons = computed(() => [
   { id: 'cancel', label: 'Cancel', variant: 'secondary' },
   { id: 'quit', label: 'Quit', variant: 'danger' },
-  { id: 'save', label: props.saveFailed ? 'Try again' : 'Save and close', variant: 'primary' },
+  { id: 'save', label: props.saveFailed ? 'Retry' : 'Save and close', variant: 'primary' },
 ]);
 </script>
 
