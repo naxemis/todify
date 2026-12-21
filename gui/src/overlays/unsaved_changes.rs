@@ -16,7 +16,7 @@ use crate::widgets::button::Variant;
 ///
 /// The buttons are "Cancel", which emits `on_cancel`, "Quit", which emits
 /// `on_discard`, and "Save and close", which emits `on_save`. With
-/// `save_failed` the last one says "Try again" and does the same. The result
+/// `save_failed` the last one says "Retry" and does the same. The result
 /// is meant to be a layer of a `stack` that covers the whole window.
 pub(crate) fn view<'a, Message: Clone + 'a>(
     palette: Palette,
@@ -28,8 +28,8 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     let (title, message, save_label) = if save_failed {
         (
             "Could not save lists",
-            "Your changes are still here. Try again, or quit without saving them.",
-            "Try again",
+            "Your changes are still here. Retry, or quit without saving them.",
+            "Retry",
         )
     } else {
         (
