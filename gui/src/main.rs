@@ -2,13 +2,6 @@
 // AGPL 3.0
 
 // MVP:
-// Branch: feat/gui-columns
-// todo(app): Let the context menu target a list or a column; the menu never knows what it controls.
-// todo(widgets/table): Add the "Add column" button after the last column, also on an empty list.
-// todo(overlays/column_name): Add the column name dialog for create and rename.
-// todo(app): Open the column context menu with "Rename" and "Delete" on a right click on a column name.
-// todo(app): Deleting a column asks for confirmation first, because its cards go with it.
-
 // Branch: feat/gui-cards
 // todo(app): Let the context menu target a card too.
 // todo(widgets/table): Add the "Add card" button under the last card of each column, also in an empty column.
