@@ -257,6 +257,8 @@ pub struct App {
     local_storage: Arc<LocalStorage>,
     current_screen: Screen,
     lists: Option<ListManager>,
+    /// Whether the lists differ from the data last handed off for saving.
+    dirty: bool,
     warnings: Vec<Warning>,
     current_error: Option<Error>,
     /// The ID of the list shown on the List screen. It lives here, not in
@@ -299,6 +301,7 @@ impl App {
                 local_storage,
                 current_screen: Screen::Home,
                 lists: None,
+                dirty: false,
                 warnings: Vec::new(),
                 current_error: None,
                 selected_list: None,
@@ -697,6 +700,7 @@ impl App {
 
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
+            self.dirty = true;
             self.list_form = None;
         }
     }
@@ -745,7 +749,7 @@ impl App {
 
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
-            // todo(app/save): Mark App dirty here.
+            self.dirty = true;
             self.column_form = None;
         }
     }
@@ -803,8 +807,9 @@ impl App {
             return;
         };
 
-        // todo(app/save): Mark App dirty here. Not after the description: the
-        // name is already stored, also when the description then fails.
+        // Not after the description: the name is already stored, also when the
+        // description then fails.
+        self.dirty = true;
 
         // The card exists from here on. If the description fails, the dialog
         // stays open with its texts, and because it now edits that card,
@@ -839,19 +844,23 @@ impl App {
 
         match action {
             PendingAction::DeleteList(list_id) => {
-                // todo(app/save): Mark App dirty here.
                 // Full Release (app/mode): skip in read-only mode.
-                if lists.remove(list_id).is_some() && self.selected_list == Some(list_id) {
-                    self.selected_list = None;
+                if lists.remove(list_id).is_some() {
+                    self.dirty = true;
+
+                    if self.selected_list == Some(list_id) {
+                        self.selected_list = None;
+                    }
                 }
             }
             PendingAction::DeleteColumn { list_id, column_id } => {
-                // todo(app/save): Mark App dirty here.
                 // Full Release (app/mode): skip in read-only mode.
-                if let Some(list) = lists.get_mut_by_id(list_id) {
-                    // The only error is a missing column, and then there is
-                    // nothing to delete.
-                    let _ = list.remove_column(column_id);
+                // The only error is a missing column, and then there is
+                // nothing to delete.
+                if let Some(list) = lists.get_mut_by_id(list_id)
+                    && list.remove_column(column_id).is_ok()
+                {
+                    self.dirty = true;
                 }
             }
             PendingAction::DeleteCard {
@@ -859,12 +868,13 @@ impl App {
                 column_id,
                 card_id,
             } => {
-                // todo(app/save): Mark App dirty here.
                 // Full Release (app/mode): skip in read-only mode.
-                if let Some(list) = lists.get_mut_by_id(list_id) {
-                    // `None` means a missing column or card, and then there is
-                    // nothing to delete.
-                    list.remove_card(column_id, card_id);
+                // `None` means a missing column or card, and then there is
+                // nothing to delete.
+                if let Some(list) = lists.get_mut_by_id(list_id)
+                    && list.remove_card(column_id, card_id).is_some()
+                {
+                    self.dirty = true;
                 }
             }
         }
@@ -962,8 +972,9 @@ impl App {
     }
 
     /// Ends the drag and moves the dragged column or card to its drop place.
-    /// Without a drag or a drop place, or when the list, the column or the card
-    /// no longer exists, nothing moves.
+    /// Without a drag or a drop place, when the drop place is the item's own
+    /// place, or when the list, the column or the card no longer exists, nothing
+    /// moves.
     fn finish_drag(&mut self) {
         // `take` empties the field, so the drag cannot be finished twice.
         let Some(drag) = self.drag.take() else {
@@ -986,6 +997,15 @@ impl App {
                     return;
                 };
 
+                // A drop on the own place, such as after a plain click, is not
+                // a change.
+                if list
+                    .get_column_by_id(column_id)
+                    .is_some_and(|column| column.get_place() == drop_index)
+                {
+                    return;
+                }
+
                 list.move_column_to(column_id, drop_index).is_ok()
             }
             Drag::Card {
@@ -997,6 +1017,16 @@ impl App {
                 let Some(list) = lists.get_mut_by_id(list_id) else {
                     return;
                 };
+
+                // A drop on the own place, such as after a plain click, is not
+                // a change.
+                if column_id == target_column_id
+                    && list
+                        .get_card_by_id(column_id, card_id)
+                        .is_some_and(|card| card.get_place() == target_place)
+                {
+                    return;
+                }
 
                 // The returned card ID is not needed: the GUI does not keep it.
                 list.move_card_to_column(column_id, card_id, target_column_id, target_place)
@@ -1011,9 +1041,7 @@ impl App {
         };
 
         if moved {
-            // todo(app/save): Mark App dirty here. A drop on the item's own
-            // place, such as after a plain click, gets here too and changes
-            // nothing.
+            self.dirty = true;
             // Full Release (app/mode): the mockup says that dragging does not
             // depend on read-only; the working mode decides whether the item
             // may move.
