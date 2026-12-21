@@ -18,6 +18,7 @@ import Welcome from '../screens/Welcome.vue';
 import Home from '../screens/Home.vue';
 import List from '../screens/List.vue';
 import Settings from '../screens/Settings.vue';
+import ColumnNameDialog from '../overlays/ColumnNameDialog.vue';
 import ConfirmDialog from '../overlays/ConfirmDialog.vue';
 import ErrorDialog from '../overlays/ErrorDialog.vue';
 import ListNameDialog from '../overlays/ListNameDialog.vue';
@@ -122,6 +123,21 @@ function listNameOverlay(props) {
 }
 
 /**
+ * Builds a ColumnNameDialog overlay.
+ *
+ * @param {Object} props - props of ColumnNameDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function columnNameOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: ColumnNameDialog,
+    props,
+    events: logEvents(['name', 'submit', 'cancel']),
+  });
+}
+
+/**
  * Builds a Toast overlay.
  *
  * @param {Object} props - props of Toast
@@ -165,6 +181,23 @@ function deleteConfirm(name) {
     confirmLabel: 'Delete',
     danger: true,
   });
+}
+
+function deleteColumnConfirm(name) {
+  return confirmOverlay({
+    title: 'Delete column?',
+    message: deleteMessage(name),
+    confirmLabel: 'Delete',
+    danger: true,
+  });
+}
+
+function createColumn() {
+  return columnNameOverlay({ mode: 'create', name: '' });
+}
+
+function renameColumn(name) {
+  return columnNameOverlay({ mode: 'rename', name });
 }
 
 function createList() {
@@ -394,6 +427,15 @@ const records = [
   listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
   listScene('list-column-menu', 'List · column menu', typicalLists, { overlay: columnMenu }),
   listScene('list-card-menu', 'List · card menu', typicalLists, { overlay: cardMenu }),
+  listScene('list-create-column', 'List · new column', typicalLists, {
+    overlay: createColumn(),
+  }),
+  listScene('list-rename-column', 'List · rename column', typicalLists, {
+    overlay: renameColumn(typicalLists[0].columns[0].name),
+  }),
+  listScene('list-delete-column-confirm', 'List · delete column confirmation', typicalLists, {
+    overlay: deleteColumnConfirm(typicalLists[0].columns[0].name),
+  }),
   listScene('list-rename', 'List · rename list', typicalLists, {
     overlay: renameList(typicalLists[0].name),
   }),
