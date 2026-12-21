@@ -45,6 +45,37 @@ pub enum Message {
     ListFormCancelled,
     /// The user chose "Delete" in the context menu; holds the list ID.
     DeleteListRequested(u16),
+    /// The user clicked "Add column"; holds the list ID.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    CreateColumnRequested(u16),
+    /// The user right-clicked a column name; holds the list ID first and the
+    /// column ID second.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    ColumnMenuOpened(u16, u8),
+    /// The user chose "Rename" in the column context menu; holds the list ID
+    /// first and the column ID second.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    RenameColumnRequested(u16, u8),
+    /// The text in the column name field changed; holds the whole text.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    ColumnNameChanged(String),
+    /// The user confirmed the column name dialog, with its button or Enter.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    ColumnFormSubmitted,
+    /// The user closed the column name dialog without saving.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    ColumnFormCancelled,
+    /// The user chose "Delete" in the column context menu; holds the list ID
+    /// first and the column ID second.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    DeleteColumnRequested(u16, u8),
     /// The user confirmed the confirm dialog.
     PendingActionConfirmed,
     /// The user closed the confirm dialog without confirming.
@@ -86,11 +117,38 @@ pub(crate) struct ListForm {
     pub(crate) name: String,
 }
 
+/// What the column name dialog does when it is submitted.
+pub(crate) enum ColumnFormMode {
+    /// Holds the ID of the list that gets the new column.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    Create(u16),
+    /// Holds the list ID first and the ID of the renamed column second.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    Rename(u16, u8),
+}
+
+/// The state of the open column name dialog.
+// todo(app): Remove the allow in feat/gui-columns stage 4.
+#[allow(dead_code)]
+pub(crate) struct ColumnForm {
+    /// Whether the dialog creates a column or renames one.
+    pub(crate) mode: ColumnFormMode,
+    /// The text in the field, not yet saved to the lists.
+    pub(crate) name: String,
+}
+
 /// What the context menu acts on.
 pub(crate) enum MenuTarget {
     /// Holds the ID of the list.
     List(u16),
-    // todo(app): A Column target comes with feat/gui-columns stage 2, a Card target with feat/gui-cards.
+    /// Holds the ID of the column and of its list, because column IDs are
+    /// unique only within a list.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    Column { list_id: u16, column_id: u8 },
+    // todo(app): A Card target comes with feat/gui-cards.
 }
 
 /// The open context menu.
@@ -107,6 +165,11 @@ pub(crate) struct ContextMenu {
 pub(crate) enum PendingAction {
     /// Holds the ID of the list to delete.
     DeleteList(u16),
+    /// Holds the ID of the column to delete and of its list.
+    // todo(app): Remove the allow in feat/gui-columns stage 4.
+    #[allow(dead_code)]
+    DeleteColumn { list_id: u16, column_id: u8 },
+    // todo(app): A DeleteCard action comes with feat/gui-cards.
 }
 
 #[allow(dead_code)]
@@ -123,6 +186,8 @@ pub struct App {
     theme: ThemeId,
     /// The list name dialog, when it is open.
     list_form: Option<ListForm>,
+    /// The column name dialog, when it is open.
+    column_form: Option<ColumnForm>,
     /// The last known cursor position in the window, kept to place the
     /// context menu.
     cursor_position: Point,
@@ -152,6 +217,7 @@ impl App {
                 selected_list: None,
                 theme: ThemeId::default(),
                 list_form: None,
+                column_form: None,
                 cursor_position: Point::ORIGIN,
                 context_menu: None,
                 pending_action: None,
@@ -251,6 +317,14 @@ impl App {
                 self.pending_action = Some(PendingAction::DeleteList(list_id));
                 Task::none()
             }
+            // todo(app): Handled in feat/gui-columns stage 4.
+            Message::CreateColumnRequested(..)
+            | Message::ColumnMenuOpened(..)
+            | Message::RenameColumnRequested(..)
+            | Message::ColumnNameChanged(..)
+            | Message::ColumnFormSubmitted
+            | Message::ColumnFormCancelled
+            | Message::DeleteColumnRequested(..) => Task::none(),
             Message::PendingActionConfirmed => {
                 self.confirm_pending_action();
                 Task::none()
@@ -304,6 +378,18 @@ impl App {
                         "Delete",
                         context_menu::ItemKind::Danger,
                         Message::DeleteListRequested(list_id),
+                    ),
+                ],
+                MenuTarget::Column { list_id, column_id } => [
+                    (
+                        "Rename",
+                        context_menu::ItemKind::Normal,
+                        Message::RenameColumnRequested(list_id, column_id),
+                    ),
+                    (
+                        "Delete",
+                        context_menu::ItemKind::Danger,
+                        Message::DeleteColumnRequested(list_id, column_id),
                     ),
                 ],
             };
@@ -404,6 +490,9 @@ impl App {
                 if lists.remove(list_id).is_some() && self.selected_list == Some(list_id) {
                     self.selected_list = None;
                 }
+            }
+            PendingAction::DeleteColumn { .. } => {
+                // todo(app): Handled in feat/gui-columns stage 4.
             }
         }
     }
