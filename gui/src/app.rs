@@ -3,7 +3,8 @@
 
 use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
 use iced::{
-    Element, Event, Length, Point, Subscription, Task, Vector, event, mouse, touch, window,
+    Element, Event, Length, Point, Subscription, Task, Vector, event, keyboard, mouse, touch,
+    window,
 };
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -23,6 +24,10 @@ pub enum Message {
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
     /// The startup snapshot of the loaded lists was written.
     StartupSnapshotSaved(Result<(), Arc<StorageError>>),
+    /// The user pressed Ctrl+S, or Cmd+S on macOS.
+    SaveRequested,
+    /// A save of the lists ended.
+    ListsSaved(Result<(), Arc<StorageError>>),
     /// The user went to Home; this clears the selected list.
     HomeOpened,
     /// The user opened Settings.
@@ -127,6 +132,8 @@ enum Warning {
 #[allow(dead_code)]
 enum Error {
     ListsLoadFailed(Arc<StorageError>),
+    /// The lists could not be saved; the changes are only in memory.
+    ListsSaveFailed(Arc<StorageError>),
 }
 
 /// What the list name dialog does when it is submitted.
@@ -259,6 +266,9 @@ pub struct App {
     lists: Option<ListManager>,
     /// Whether the lists differ from the data last handed off for saving.
     dirty: bool,
+    /// Whether a save is running. Only one may run at a time, because every
+    /// save writes the same temporary file.
+    save_in_progress: bool,
     warnings: Vec<Warning>,
     current_error: Option<Error>,
     /// The ID of the list shown on the List screen. It lives here, not in
@@ -302,6 +312,7 @@ impl App {
                 current_screen: Screen::Home,
                 lists: None,
                 dirty: false,
+                save_in_progress: false,
                 warnings: Vec::new(),
                 current_error: None,
                 selected_list: None,
@@ -349,6 +360,26 @@ impl App {
             Message::StartupSnapshotSaved(Ok(())) => Task::none(),
             Message::StartupSnapshotSaved(Err(error)) => {
                 self.warnings.push(Warning::StartupSnapshotFailed(error));
+                Task::none()
+            }
+            Message::SaveRequested => self.save_lists_task(),
+            Message::ListsSaved(Ok(())) => {
+                self.save_in_progress = false;
+
+                if matches!(self.current_error, Some(Error::ListsSaveFailed(_))) {
+                    self.current_error = None;
+                }
+
+                // Saves again only if the lists changed while this save ran.
+                self.save_lists_task()
+            }
+            Message::ListsSaved(Err(error)) => {
+                self.save_in_progress = false;
+                self.dirty = true;
+                // todo(overlays/error): The error dialog shows this error with
+                // a retry button.
+                // No automatic retry: a lasting failure would loop forever.
+                self.current_error = Some(Error::ListsSaveFailed(error));
                 Task::none()
             }
             Message::HomeOpened => {
@@ -542,12 +573,16 @@ impl App {
         }
     }
 
-    /// The events that no widget reports. A release comes from here, not from a
-    /// `mouse_area`, which stays silent when the cursor is outside it, also
-    /// outside the window. It listens without a drag too: a quick click can
-    /// press and release before a new subscription starts.
+    /// The events that no widget reports: the release that ends a drag and the
+    /// keyboard shortcuts. A release comes from here, not from a `mouse_area`,
+    /// which stays silent when the cursor is outside it, also outside the
+    /// window. It listens without a drag too: a quick click can press and
+    /// release before a new subscription starts.
     pub fn subscription(&self) -> Subscription<Message> {
-        event::listen_with(release_message)
+        Subscription::batch([
+            event::listen_with(release_message),
+            event::listen_with(shortcut_message),
+        ])
     }
 
     pub fn view(&self) -> Element<'_, Message> {
@@ -1060,6 +1095,36 @@ impl App {
             Message::StartupSnapshotSaved,
         )
     }
+
+    /// Starts saving the lists in the background; the only way to
+    /// `save_lists`. Does nothing when the lists are not loaded, when nothing
+    /// changed or when a save is already running.
+    fn save_lists_task(&mut self) -> Task<Message> {
+        // Full Release (app/mode): no save in read-only mode.
+        // Without changes, a save would only overwrite the presave copy with
+        // the same data.
+        if !self.dirty || self.save_in_progress {
+            return Task::none();
+        }
+
+        // Not loaded: saving could overwrite a file that failed to load.
+        let Some(lists) = &self.lists else {
+            return Task::none();
+        };
+
+        let list_manager = lists.clone();
+        let storage_clone = Arc::clone(&self.local_storage);
+
+        // Cleared now, not after the save: a change made while the save runs
+        // sets it again, so that change is not lost.
+        self.dirty = false;
+        self.save_in_progress = true;
+
+        Task::perform(
+            async move { storage_clone.save_lists(&list_manager).map_err(Arc::new) },
+            Message::ListsSaved,
+        )
+    }
 }
 
 /// Whether going from the place `current` to the place `new` agrees with
@@ -1084,6 +1149,34 @@ fn release_message(event: Event, _status: event::Status, _window: window::Id) ->
             | Event::Touch(touch::Event::FingerLifted { .. })
     )
     .then_some(Message::DragReleased)
+}
+
+/// [`Message::SaveRequested`] when `event` presses Ctrl+S, or Cmd+S on macOS.
+/// A held key saves once. The status is ignored, so the shortcut also works
+/// while a text field has the focus.
+fn shortcut_message(event: Event, _status: event::Status, _window: window::Id) -> Option<Message> {
+    let Event::Keyboard(keyboard::Event::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        repeat: false,
+        ..
+    }) = event
+    else {
+        return None;
+    };
+
+    // Without Alt: Windows reports AltGr as Ctrl+Alt, and AltGr+S types "ś" on
+    // a Polish keyboard.
+    let is_save = modifiers.command()
+        && !modifiers.alt()
+        && !modifiers.shift()
+        // By the Latin letter, so it also works with a non-Latin layout.
+        && key
+            .to_latin(physical_key)
+            .is_some_and(|letter| letter.eq_ignore_ascii_case(&'s'));
+
+    is_save.then_some(Message::SaveRequested)
 }
 
 /// The title and the message of the confirm dialog for `action`. Each action
@@ -1131,5 +1224,55 @@ fn confirmation_text(
                     ),
                 )
             }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::keyboard::key::{Code, Physical};
+    use iced::keyboard::{Key, Location, Modifiers};
+
+    /// The message for a press of the key `code` that types `letter`.
+    fn press(letter: &str, code: Code, modifiers: Modifiers, repeat: bool) -> Option<Message> {
+        let key = Key::Character(letter.into());
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: Physical::Code(code),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat,
+        });
+
+        shortcut_message(event, event::Status::Ignored, window::Id::unique())
+    }
+
+    #[test]
+    fn command_s_requests_a_save() {
+        for letter in ["s", "S"] {
+            let message = press(letter, Code::KeyS, Modifiers::COMMAND, false);
+
+            assert!(matches!(message, Some(Message::SaveRequested)));
+        }
+    }
+
+    #[test]
+    fn other_presses_request_nothing() {
+        let command = Modifiers::COMMAND;
+        let presses = [
+            ("s", Code::KeyS, Modifiers::NONE, false),
+            ("s", Code::KeyS, command | Modifiers::ALT, false),
+            ("s", Code::KeyS, command | Modifiers::SHIFT, false),
+            ("s", Code::KeyS, command, true),
+            ("a", Code::KeyA, command, false),
+        ];
+
+        for (letter, code, modifiers, repeat) in presses {
+            let message = press(letter, code, modifiers, repeat);
+
+            assert!(message.is_none(), "{letter} {modifiers:?} {repeat}");
+        }
     }
 }
