@@ -23,6 +23,7 @@ import ColumnNameDialog from '../overlays/ColumnNameDialog.vue';
 import ConfirmDialog from '../overlays/ConfirmDialog.vue';
 import ErrorDialog from '../overlays/ErrorDialog.vue';
 import ListNameDialog from '../overlays/ListNameDialog.vue';
+import UnsavedChangesDialog from '../overlays/UnsavedChangesDialog.vue';
 import Toast from '../overlays/Toast.vue';
 import ContextMenu from '../overlays/ContextMenu.vue';
 import {
@@ -156,6 +157,21 @@ function errorOverlay(props) {
   return Object.freeze({
     kind: 'dialog',
     component: ErrorDialog,
+    props,
+    events: logEvents(['choose']),
+  });
+}
+
+/**
+ * Builds an UnsavedChangesDialog overlay.
+ *
+ * @param {Object} props - props of UnsavedChangesDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function unsavedChangesOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: UnsavedChangesDialog,
     props,
     events: logEvents(['choose']),
   });
@@ -576,6 +592,15 @@ const records = [
   listScene('list-save-error-no-detail', 'List · save error, no detail', typicalLists, {
     overlay: saveErrorNoDetail,
   }),
+  listScene('list-unsaved-changes', 'List · unsaved changes', typicalLists, {
+    overlay: unsavedChangesOverlay({}),
+  }),
+  listScene(
+    'list-unsaved-changes-save-failed',
+    'List · unsaved changes, save failed',
+    typicalLists,
+    { overlay: unsavedChangesOverlay({ saveFailed: true }) },
+  ),
   listScene('list-warning-toast', 'List · warning toast', typicalLists, {
     overlay: warningToast,
   }),

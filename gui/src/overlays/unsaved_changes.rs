@@ -1,8 +1,8 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-//! The dialog that asks what to do with unsaved changes before closing. It has
-//! no counterpart in `mockups/` yet.
+//! The dialog that asks what to do with unsaved changes before closing, from
+//! `mockups/src/overlays/UnsavedChangesDialog.vue`.
 
 use iced::widget::text;
 use iced::{Element, Length};
@@ -15,8 +15,9 @@ use crate::widgets::button::Variant;
 /// not be saved, otherwise that they are not saved yet.
 ///
 /// The buttons are "Cancel", which emits `on_cancel`, "Quit", which emits
-/// `on_discard`, and "Save and close", which emits `on_save`. The result is
-/// meant to be a layer of a `stack` that covers the whole window.
+/// `on_discard`, and "Save and close", which emits `on_save`. With
+/// `save_failed` the last one says "Try again" and does the same. The result
+/// is meant to be a layer of a `stack` that covers the whole window.
 pub(crate) fn view<'a, Message: Clone + 'a>(
     palette: Palette,
     save_failed: bool,
@@ -24,15 +25,17 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     on_discard: Message,
     on_save: Message,
 ) -> Element<'a, Message> {
-    let (title, message) = if save_failed {
+    let (title, message, save_label) = if save_failed {
         (
             "Could not save lists",
             "Your changes are still here. Try again, or quit without saving them.",
+            "Try again",
         )
     } else {
         (
             "Unsaved changes",
             "Your changes are not saved. If you quit now, they will be lost.",
+            "Save and close",
         )
     };
 
@@ -48,7 +51,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         [
             ("Cancel", Variant::Secondary, on_cancel),
             ("Quit", Variant::Danger, on_discard),
-            ("Save and close", Variant::Primary, on_save),
+            (save_label, Variant::Primary, on_save),
         ],
     );
 
