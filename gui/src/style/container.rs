@@ -7,7 +7,8 @@
 //!
 //! - `gallery/SceneFrame.vue` and `style.css`: the window and the backdrop;
 //! - `widgets/Sidebar.vue`: the sidebar;
-//! - `widgets/Table.vue`: the board column and the card;
+//! - `widgets/Table.vue`: the board column, the card, their looks while dragged
+//!   and the drop slots;
 //! - `overlays/Dialog.vue`: the dialog;
 //! - `overlays/Toast.vue`: the toast.
 //!
@@ -99,6 +100,48 @@ pub fn card(palette: Palette) -> container::Style {
         border: Border {
             radius: CARD_RADIUS.into(),
             ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// The column being dragged: `.column.source` in `Table.vue`.
+///
+/// It sets no text color: the texts inside have their own.
+pub fn board_column_drag_source(palette: Palette) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(palette.drag_source_column)),
+        ..board_column(palette)
+    }
+}
+
+/// The card being dragged, and every card of a dragged column:
+/// `.card.source` and `.column.source .card` in `Table.vue`.
+pub fn card_drag_source(palette: Palette) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(palette.drag_source_card)),
+        ..card(palette)
+    }
+}
+
+/// The place where the dragged column will land: `.column-slot` in `Table.vue`.
+pub fn drop_slot_column(palette: Palette) -> container::Style {
+    drop_slot(palette, BOARD_COLUMN_RADIUS)
+}
+
+/// The place where the dragged card will land: `.card-slot` in `Table.vue`.
+pub fn drop_slot_card(palette: Palette) -> container::Style {
+    drop_slot(palette, CARD_RADIUS)
+}
+
+/// An outline without a background, shared by [`drop_slot_column`] and
+/// [`drop_slot_card`].
+fn drop_slot(palette: Palette, radius: f32) -> container::Style {
+    container::Style {
+        border: Border {
+            color: palette.border,
+            width: BORDER_WIDTH,
+            radius: radius.into(),
         },
         ..Default::default()
     }

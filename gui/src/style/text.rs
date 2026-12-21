@@ -24,6 +24,13 @@ pub fn secondary(palette: Palette) -> text::Style {
     }
 }
 
+/// Every text of a dragged column or card: the `.source` rules in `Table.vue`.
+pub fn drag_source(palette: Palette) -> text::Style {
+    text::Style {
+        color: Some(palette.drag_source_text),
+    }
+}
+
 /// The warning title of a toast: `Toast.vue`.
 pub fn toast_title(palette: Palette) -> text::Style {
     text::Style {
