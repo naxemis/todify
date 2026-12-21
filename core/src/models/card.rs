@@ -50,6 +50,10 @@ impl Card {
         self.description = new_description.to_owned();
     }
 
+    pub(crate) fn change_id(&mut self, new_id: u16) {
+        self.id = new_id;
+    }
+
     pub(crate) fn move_to(&mut self, new_place: u16) {
         self.card_place = new_place;
     }

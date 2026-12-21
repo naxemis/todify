@@ -43,28 +43,32 @@ impl CardManager {
         Ok(card_id)
     }
 
-    pub(crate) fn can_insert_card(
-        &self,
-        card_id: u16,
-        target_place: u16,
-    ) -> Result<(), CardMoveError> {
+    pub(crate) fn can_insert_card(&self, target_place: u16) -> Result<(), CardMoveError> {
         if usize::from(target_place) > self.cards.len() {
             return Err(CardMoveError::InvalidCardPlace);
         }
 
-        if self.cards.contains_key(&card_id) {
-            return Err(CardMoveError::CardAlreadyInserted);
+        if self.next_id > u32::from(u16::MAX) {
+            return Err(CardMoveError::CardIdLimitReached);
+        }
+
+        if self.cards.len() > u16::MAX as usize {
+            return Err(CardMoveError::CardPlaceLimitReached);
         }
 
         Ok(())
     }
 
+    /// Inserts `card` at `target_place` and returns its new ID.
+    ///
+    /// The card gets a new ID from this column, the same way as in `add`. Its
+    /// previous ID is discarded.
     pub(crate) fn insert(
         &mut self,
         mut card: Card,
         target_place: u16,
     ) -> Result<u16, CardMoveError> {
-        self.can_insert_card(card.get_id(), target_place)?;
+        self.can_insert_card(target_place)?;
 
         for card in self.cards.values_mut() {
             if card.get_place() >= target_place {
@@ -73,9 +77,11 @@ impl CardManager {
             }
         }
 
-        let card_id = card.get_id();
+        let card_id = self.next_id as u16;
+        card.change_id(card_id);
         card.move_to(target_place);
         self.cards.insert(card_id, card);
+        self.next_id += 1;
 
         Ok(card_id)
     }
@@ -257,12 +263,27 @@ mod tests {
     fn insert_duplicate_id() {
         let mut manager = CardManager::new();
 
-        manager.add("A").unwrap();
-        let card_to_insert = Card::new(0, String::from("A"), 0);
+        let existing_id = manager.add("A").unwrap();
+        let card_to_insert = Card::new(existing_id, String::from("B"), 0);
 
+        let new_id = manager.insert(card_to_insert, 0).unwrap();
+
+        assert_ne!(new_id, existing_id);
+        assert_eq!(manager.get_by_id(new_id).unwrap().get_id(), new_id);
+        assert_eq!(manager.get_by_id(new_id).unwrap().get_name(), "B");
+        assert_eq!(manager.get_by_id(existing_id).unwrap().get_name(), "A");
+    }
+
+    #[test]
+    fn insert_without_free_id() {
+        let mut manager = CardManager::new();
+        manager.next_id = u32::from(u16::MAX) + 1;
+
+        let card_to_insert = Card::new(0, String::from("A"), 0);
         let result = manager.insert(card_to_insert, 0);
 
-        assert_eq!(result, Err(CardMoveError::CardAlreadyInserted));
+        assert_eq!(result, Err(CardMoveError::CardIdLimitReached));
+        assert!(manager.cards.is_empty());
     }
 
     #[test]

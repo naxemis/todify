@@ -188,25 +188,27 @@ impl List {
 
     /// Moves a card from one column to another.
     ///
-    /// The card keeps its ID, name, and description. Its position is updated
-    /// to `target_place` in the target column.
+    /// The card keeps its name and description. Its position is updated to
+    /// `target_place` in the target column.
     ///
-    /// Returns the ID of the target column when the card is moved successfully.
+    /// Returns the card's ID after the move. A card moved to another column
+    /// gets a new ID there; a card moved within its column keeps its ID.
     ///
     /// Returns [`CardMoveError::SourceColumnNotFound`] if the source column
     /// does not exist, [`CardMoveError::TargetColumnNotFound`] if the target
     /// column does not exist, [`CardMoveError::CardNotFound`] if the card does
     /// not exist in the source column, [`CardMoveError::InvalidCardPlace`] if
-    /// the target position is invalid, or
-    /// [`CardMoveError::CardAlreadyInserted`] if the target column already
-    /// contains a card with the same ID.
+    /// the target position is invalid,
+    /// [`CardMoveError::CardIdLimitReached`] if the target column has no free
+    /// card ID, or [`CardMoveError::CardPlaceLimitReached`] if it has no free
+    /// card position. Nothing changes when an error is returned.
     pub fn move_card_to_column(
         &mut self,
         source_column_id: u8,
         card_id: u16,
         target_column_id: u8,
         target_place: u16,
-    ) -> Result<u8, CardMoveError> {
+    ) -> Result<u16, CardMoveError> {
         if self.get_column_by_id(source_column_id).is_none() {
             return Err(CardMoveError::SourceColumnNotFound);
         }
@@ -227,7 +229,7 @@ impl List {
         if source_column_id == target_column_id {
             return self
                 .move_card_in_column(source_column_id, card_id, target_place)
-                .map(|_| source_column_id)
+                .map(|_| card_id)
                 .map_err(|error| match error {
                     CardError::CardNotFound => CardMoveError::CardNotFound,
                     CardError::InvalidCardPlace => CardMoveError::InvalidCardPlace,
@@ -236,7 +238,7 @@ impl List {
         }
 
         let target_column = self.get_column_by_id(target_column_id).unwrap();
-        target_column.can_insert_card(card_id, target_place)?;
+        target_column.can_insert_card(target_place)?;
 
         let removed_card = {
             let source_column = self.get_column_by_id_mut(source_column_id).unwrap();
@@ -244,9 +246,7 @@ impl List {
         };
 
         let target_column = self.get_column_by_id_mut(target_column_id).unwrap();
-        target_column.insert_card(removed_card, target_place)?;
-
-        Ok(target_column_id)
+        target_column.insert_card(removed_card, target_place)
     }
 }
 
@@ -299,7 +299,7 @@ mod tests {
 
         let result = list.move_card_to_column(source_column_id, card_id, target_column_id, 0);
 
-        assert_eq!(result, Ok(target_column_id));
+        let new_card_id = result.unwrap();
 
         assert!(
             list.get_column_by_id(source_column_id)
@@ -311,12 +311,119 @@ mod tests {
         let moved_card = list
             .get_column_by_id(target_column_id)
             .unwrap()
-            .get_card_by_id(card_id)
+            .get_card_by_id(new_card_id)
             .unwrap();
 
-        assert_eq!(moved_card.get_id(), card_id);
+        assert_eq!(moved_card.get_id(), new_card_id);
         assert_eq!(moved_card.get_name(), "Card");
         assert_eq!(moved_card.get_place(), 0);
+    }
+
+    #[test]
+    fn move_card_to_column_with_taken_id() {
+        let mut list = List::new(1, String::from("List"));
+        let source_column_id = list.add_column("Source").unwrap();
+        let target_column_id = list.add_column("Target").unwrap();
+        let card_id = list.add_card(source_column_id, "Card").unwrap();
+        list.change_card_description(source_column_id, card_id, "Description")
+            .unwrap();
+        let other_card_id = list.add_card(target_column_id, "Other").unwrap();
+        assert_eq!(card_id, other_card_id);
+
+        let new_card_id = list
+            .move_card_to_column(source_column_id, card_id, target_column_id, 1)
+            .unwrap();
+
+        assert_ne!(new_card_id, other_card_id);
+        let moved_card = list.get_card_by_id(target_column_id, new_card_id).unwrap();
+        assert_eq!(moved_card.get_name(), "Card");
+        assert_eq!(moved_card.get_description(), "Description");
+        assert_eq!(moved_card.get_place(), 1);
+    }
+
+    #[test]
+    fn add_card_after_move_keeps_moved_card() {
+        let mut list = List::new(1, String::from("List"));
+        let source_column_id = list.add_column("Source").unwrap();
+        let target_column_id = list.add_column("Target").unwrap();
+        let card_id = list.add_card(source_column_id, "Moved").unwrap();
+
+        let moved_card_id = list
+            .move_card_to_column(source_column_id, card_id, target_column_id, 0)
+            .unwrap();
+        let added_card_id = list.add_card(target_column_id, "Added").unwrap();
+
+        assert_ne!(added_card_id, moved_card_id);
+        let moved_card = list
+            .get_card_by_id(target_column_id, moved_card_id)
+            .unwrap();
+        assert_eq!(moved_card.get_name(), "Moved");
+        let added_card = list
+            .get_card_by_id(target_column_id, added_card_id)
+            .unwrap();
+        assert_eq!(added_card.get_name(), "Added");
+    }
+
+    #[test]
+    fn move_card_to_column_without_free_id_changes_nothing() {
+        let mut list = List::new(1, String::from("List"));
+        let source_column_id = list.add_column("Source").unwrap();
+        let target_column_id = list.add_column("Target").unwrap();
+        let card_id = list.add_card(source_column_id, "Card").unwrap();
+        for _ in 0..=u16::MAX {
+            list.add_card(target_column_id, "Filler").unwrap();
+        }
+        // Free a position, so that only the IDs are used up.
+        list.remove_card(target_column_id, u16::MAX).unwrap();
+
+        let result = list.move_card_to_column(source_column_id, card_id, target_column_id, 0);
+
+        assert_eq!(result, Err(CardMoveError::CardIdLimitReached));
+        let source_card = list.get_card_by_id(source_column_id, card_id).unwrap();
+        assert_eq!(source_card.get_name(), "Card");
+        assert_eq!(source_card.get_place(), 0);
+        let target_cards = list
+            .get_column_by_id(target_column_id)
+            .unwrap()
+            .get_all_cards();
+        assert_eq!(target_cards.len(), usize::from(u16::MAX));
+        assert_eq!(target_cards[0].get_id(), 0);
+        assert_eq!(target_cards[0].get_place(), 0);
+    }
+
+    #[test]
+    fn move_card_to_column_with_invalid_place_keeps_card_in_source() {
+        let mut list = List::new(1, String::from("List"));
+        let source_column_id = list.add_column("Source").unwrap();
+        let target_column_id = list.add_column("Target").unwrap();
+        let card_id = list.add_card(source_column_id, "Card").unwrap();
+
+        let result = list.move_card_to_column(source_column_id, card_id, target_column_id, 1);
+
+        assert_eq!(result, Err(CardMoveError::InvalidCardPlace));
+        assert!(list.get_card_by_id(source_column_id, card_id).is_some());
+        assert!(
+            list.get_column_by_id(target_column_id)
+                .unwrap()
+                .get_all_cards()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn move_card_to_column_within_column_keeps_id() {
+        let mut list = List::new(1, String::from("List"));
+        let column_id = list.add_column("Column").unwrap();
+        list.add_card(column_id, "First").unwrap();
+        let card_id = list.add_card(column_id, "Second").unwrap();
+
+        let result = list.move_card_to_column(column_id, card_id, column_id, 0);
+
+        assert_eq!(result, Ok(card_id));
+        assert_eq!(
+            list.get_card_by_id(column_id, card_id).unwrap().get_place(),
+            0
+        );
     }
 
     #[test]
