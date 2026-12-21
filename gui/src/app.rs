@@ -201,6 +201,10 @@ pub(crate) struct ContextMenu {
 
 /// The action that the confirm dialog approves; the dialog itself does not
 /// see it.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "Every pending action is a deletion so far, and the prefix says so"
+)]
 pub(crate) enum PendingAction {
     /// Holds the ID of the list to delete.
     DeleteList(u16),
