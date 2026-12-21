@@ -14,7 +14,7 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
-use crate::overlays::{card_form, column_name, confirm, context_menu, list_name};
+use crate::overlays::{card_form, column_name, confirm, context_menu, list_name, unsaved_changes};
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 
@@ -28,6 +28,14 @@ pub enum Message {
     SaveRequested,
     /// A save of the lists ended.
     ListsSaved(Result<(), Arc<StorageError>>),
+    /// The user asked to close the window; holds its ID.
+    CloseRequested(window::Id),
+    /// The user closed the question about unsaved changes; the window stays.
+    ClosingCancelled,
+    /// The user chose to close the window without saving the changes.
+    ChangesDiscarded,
+    /// The user chose to save the changes and then close the window.
+    SaveAndCloseRequested,
     /// The user went to Home; this clears the selected list.
     HomeOpened,
     /// The user opened Settings.
@@ -232,6 +240,14 @@ pub(crate) enum PendingAction {
     },
 }
 
+/// The open question about unsaved changes, asked before the window closes.
+struct CloseQuestion {
+    /// The ID of the window to close.
+    window_id: window::Id,
+    /// Whether it is asked because a save failed.
+    save_failed: bool,
+}
+
 /// The dragged column or card, where it comes from and where it would be
 /// dropped. A drop place holds the final position of the dragged item, the one
 /// that core takes. `None` means that the cursor is outside the board, and then
@@ -269,6 +285,11 @@ pub struct App {
     /// Whether a save is running. Only one may run at a time, because every
     /// save writes the same temporary file.
     save_in_progress: bool,
+    /// The ID of the window that the user asked to close and that waits for
+    /// the running save to end.
+    pending_close: Option<window::Id>,
+    /// The question about unsaved changes, when it is open.
+    close_question: Option<CloseQuestion>,
     warnings: Vec<Warning>,
     current_error: Option<Error>,
     /// The ID of the list shown on the List screen. It lives here, not in
@@ -313,6 +334,8 @@ impl App {
                 lists: None,
                 dirty: false,
                 save_in_progress: false,
+                pending_close: None,
+                close_question: None,
                 warnings: Vec::new(),
                 current_error: None,
                 selected_list: None,
@@ -370,8 +393,20 @@ impl App {
                     self.current_error = None;
                 }
 
-                // Saves again only if the lists changed while this save ran.
-                self.save_lists_task()
+                // An open question about unsaved changes is out of date: they
+                // are saved now, or the rest is saved right below.
+                self.close_question = None;
+
+                // The lists changed while this save ran, so they are saved
+                // again, and a waiting close waits for that save.
+                if self.dirty {
+                    return self.save_lists_task();
+                }
+
+                match self.pending_close.take() {
+                    Some(window_id) => window::close(window_id),
+                    None => Task::none(),
+                }
             }
             Message::ListsSaved(Err(error)) => {
                 self.save_in_progress = false;
@@ -380,7 +415,60 @@ impl App {
                 // a retry button.
                 // No automatic retry: a lasting failure would loop forever.
                 self.current_error = Some(Error::ListsSaveFailed(error));
+
+                // `take`, so a later successful save does not close the window
+                // unexpectedly.
+                if let Some(window_id) = self.pending_close.take() {
+                    self.close_question = Some(CloseQuestion {
+                        window_id,
+                        save_failed: true,
+                    });
+                } else if let Some(question) = &mut self.close_question {
+                    question.save_failed = true;
+                }
+
                 Task::none()
+            }
+            Message::CloseRequested(window_id) => {
+                // The open question already waits for the user's answer.
+                if self.close_question.is_some() {
+                    return Task::none();
+                }
+
+                // A running save goes first, also with newer changes: its
+                // result decides whether to close, save again or ask.
+                if self.save_in_progress {
+                    self.pending_close = Some(window_id);
+                } else if self.dirty {
+                    self.close_question = Some(CloseQuestion {
+                        window_id,
+                        save_failed: false,
+                    });
+                } else {
+                    // Also the case of lists that are not loaded: they cannot
+                    // change.
+                    return window::close(window_id);
+                }
+
+                Task::none()
+            }
+            Message::ClosingCancelled => {
+                self.close_question = None;
+                Task::none()
+            }
+            Message::ChangesDiscarded => match self.close_question.take() {
+                Some(question) => window::close(question.window_id),
+                None => Task::none(),
+            },
+            Message::SaveAndCloseRequested => {
+                let Some(question) = self.close_question.take() else {
+                    return Task::none();
+                };
+
+                self.pending_close = Some(question.window_id);
+                // Does nothing when a save is already running; the window then
+                // waits for that one.
+                self.save_lists_task()
             }
             Message::HomeOpened => {
                 self.current_screen = Screen::Home;
@@ -573,15 +661,16 @@ impl App {
         }
     }
 
-    /// The events that no widget reports: the release that ends a drag and the
-    /// keyboard shortcuts. A release comes from here, not from a `mouse_area`,
-    /// which stays silent when the cursor is outside it, also outside the
-    /// window. It listens without a drag too: a quick click can press and
-    /// release before a new subscription starts.
+    /// The events that no widget reports: the release that ends a drag, the
+    /// keyboard shortcuts and the request to close the window. A release comes
+    /// from here, not from a `mouse_area`, which stays silent when the cursor
+    /// is outside it, also outside the window. It listens without a drag too:
+    /// a quick click can press and release before a new subscription starts.
     pub fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             event::listen_with(release_message),
             event::listen_with(shortcut_message),
+            window::close_requests().map(Message::CloseRequested),
         ])
     }
 
@@ -680,8 +769,8 @@ impl App {
             layers = layers.push(card_form::view(palette, form));
         }
 
-        // The confirm dialog is the last layer: it asks about an action that
-        // cannot be undone, so nothing may cover it or take clicks past it.
+        // The confirm dialog is above the forms: it asks about an action that
+        // cannot be undone, so they may not cover it or take clicks past it.
         if let Some(action) = &self.pending_action
             && let Some((title, message)) = confirmation_text(lists, action)
         {
@@ -693,6 +782,17 @@ impl App {
                 true,
                 Message::PendingActionConfirmed,
                 Message::PendingActionCancelled,
+            ));
+        }
+
+        // The last layer: the window is about to close, so this comes first.
+        if let Some(question) = &self.close_question {
+            layers = layers.push(unsaved_changes::view(
+                palette,
+                question.save_failed,
+                Message::ClosingCancelled,
+                Message::ChangesDiscarded,
+                Message::SaveAndCloseRequested,
             ));
         }
 

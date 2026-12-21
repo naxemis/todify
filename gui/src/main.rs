@@ -49,5 +49,8 @@ fn main() -> iced::Result {
         .font(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"))
         .default_font(style::FONT_NORMAL)
         .window_size((style::FRAME_WIDTH, style::FRAME_HEIGHT))
+        // Iced would close the window before the app hears about it; every
+        // close is now up to `App`, which first asks about unsaved changes.
+        .exit_on_close_request(false)
         .run()
 }
