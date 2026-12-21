@@ -61,6 +61,8 @@ pub const BOARD_COLUMN_WIDTH: f32 = 200.0;
 pub const BOARD_COLUMN_GAP: f32 = 12.0;
 /// Inside a kanban column.
 pub const BOARD_COLUMN_PADDING: f32 = 8.0;
+/// Height of the empty slot for a dragged card; about one card without a description.
+pub const DROP_SLOT_CARD_HEIGHT: f32 = 36.0;
 /// Between the column header and cards, and between cards.
 pub const CARD_GAP: f32 = 8.0;
 pub const CARD_PADDING_X: f32 = 12.0;
@@ -87,8 +89,12 @@ pub const CONTEXT_MENU_PADDING: f32 = 4.0;
 pub const DIALOG_WIDTH: f32 = 360.0;
 /// Inside the dialog.
 pub const DIALOG_PADDING: f32 = 16.0;
-/// Between title, body and button row.
+/// Between title, body and button row, and between the fields in the body.
 pub const DIALOG_GAP: f32 = 12.0;
+/// Multi-line text field, e.g. the card description; fixed, the text scrolls inside.
+pub const TEXT_AREA_HEIGHT: f32 = 120.0;
+/// Inside a multi-line text field; a single-line field centers its text instead.
+pub const TEXT_AREA_PADDING_Y: f32 = 8.0;
 /// The toast grows with its content up to this width, then the text wraps.
 pub const TOAST_MAX_WIDTH: f32 = 320.0;
 pub const TOAST_PADDING: f32 = 12.0;
@@ -175,8 +181,8 @@ pub struct Palette {
     pub row_hover: Color,
     /// Selected list.
     pub row_selected: Color,
-    /// Element boundaries (Dropdown field and menu, dialog, toast); contrast at
-    /// least 3.0 on panel and window.
+    /// Element boundaries (Dropdown field and menu, dialog, toast, drop slot);
+    /// contrast at least 3.0 on panel and window.
     pub border: Color,
     /// Sidebar separators; decorative, no minimum contrast.
     pub separator: Color,
@@ -205,6 +211,14 @@ pub struct Palette {
     pub backdrop: Color,
     /// Dialog and toast shadow.
     pub shadow: Color,
+    // The dragged item stays in place and reads as inactive, so its text is
+    // deliberately below the contrast minimums of normal text.
+    /// Background of the dragged column, left in place.
+    pub drag_source_column: Color,
+    /// Background of a dragged card, and of the cards in a dragged column.
+    pub drag_source_card: Color,
+    /// All text of the dragged item.
+    pub drag_source_text: Color,
 }
 
 /// The default theme, Dark Blue: `:root` in `tokens.css`.
@@ -231,6 +245,9 @@ pub const DARK_BLUE: Palette = Palette {
     read_only: color!(0xe8cf96),
     backdrop: color!(0, 0, 0, 0.5),
     shadow: color!(0, 0, 0, 0.4),
+    drag_source_column: color!(0x171e34),
+    drag_source_card: color!(0x1f2744),
+    drag_source_text: color!(0x6a7499),
 };
 
 /// The Light theme: `[data-theme="light"]` in `tokens.css`.
@@ -260,6 +277,9 @@ pub const LIGHT: Palette = Palette {
     read_only: color!(0x8a5a00),
     backdrop: color!(15, 20, 35, 0.35),
     shadow: color!(15, 20, 35, 0.16),
+    drag_source_column: color!(0xeef0f6),
+    drag_source_card: color!(0xf3f4f8),
+    drag_source_text: color!(0x737c99),
 };
 
 /// The Graphite theme: `[data-theme="graphite"]` in `tokens.css`.
@@ -289,6 +309,9 @@ pub const GRAPHITE: Palette = Palette {
     read_only: color!(0xe8cf96),
     backdrop: color!(0, 0, 0, 0.55), // stronger: the window is closer to black
     shadow: color!(0, 0, 0, 0.45),   // stronger, like the backdrop
+    drag_source_column: color!(0x1f1f22),
+    drag_source_card: color!(0x27272b),
+    drag_source_text: color!(0x76767e),
 };
 
 /// The High Contrast theme: `[data-theme="high-contrast"]` in `tokens.css`.
@@ -319,6 +342,9 @@ pub const HIGH_CONTRAST: Palette = Palette {
     read_only: color!(0xffd166),
     backdrop: color!(0, 0, 0, 0.7),
     shadow: color!(0, 0, 0, 0.6),
+    drag_source_column: color!(0x151515),
+    drag_source_card: color!(0x252525),
+    drag_source_text: color!(0xa0a0a0),
 };
 
 // Themes
@@ -561,6 +587,9 @@ mod tests {
             read_only,
             backdrop,
             shadow,
+            drag_source_column,
+            drag_source_card,
+            drag_source_text,
         } = palette;
 
         BTreeMap::from([
@@ -589,6 +618,9 @@ mod tests {
             ("--color-read-only", read_only),
             ("--color-backdrop", backdrop),
             ("--color-shadow", shadow),
+            ("--color-drag-source-column", drag_source_column),
+            ("--color-drag-source-card", drag_source_card),
+            ("--color-drag-source-text", drag_source_text),
         ])
     }
 
@@ -609,6 +641,7 @@ mod tests {
             ("--board-column-width", Number(BOARD_COLUMN_WIDTH)),
             ("--board-column-gap", Number(BOARD_COLUMN_GAP)),
             ("--board-column-padding", Number(BOARD_COLUMN_PADDING)),
+            ("--drop-slot-card-height", Number(DROP_SLOT_CARD_HEIGHT)),
             ("--card-gap", Number(CARD_GAP)),
             ("--card-padding-x", Number(CARD_PADDING_X)),
             ("--card-padding-y", Number(CARD_PADDING_Y)),
@@ -625,6 +658,8 @@ mod tests {
             ("--dialog-width", Number(DIALOG_WIDTH)),
             ("--dialog-padding", Number(DIALOG_PADDING)),
             ("--dialog-gap", Number(DIALOG_GAP)),
+            ("--text-area-height", Number(TEXT_AREA_HEIGHT)),
+            ("--text-area-padding-y", Number(TEXT_AREA_PADDING_Y)),
             ("--toast-max-width", Number(TOAST_MAX_WIDTH)),
             ("--toast-padding", Number(TOAST_PADDING)),
             ("--toast-offset", Number(TOAST_OFFSET)),
