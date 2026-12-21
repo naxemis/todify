@@ -81,7 +81,6 @@
   --board-column-width: 200px; /* width of a kanban column */
   --board-column-gap: 12px; /* between kanban columns */
   --board-column-padding: 8px; /* inside a kanban column */
-  --drop-slot-card-height: 36px; /* height of the empty slot for a dragged card; about one card without a description */
   --card-gap: 8px; /* between the column header and cards, and between cards */
   --card-padding-x: 12px;
   --card-padding-y: 8px;
@@ -171,7 +170,7 @@
   --color-sidebar: #0e1322;
   --color-row-hover: #1a2135;
   --color-row-selected: #28324f; /* selected list */
-  --color-border: #6a7499; /* element boundaries (Dropdown field and menu, dialog, toast, drop slot); contrast at least 3.0 on panel and window */
+  --color-border: #6a7499; /* element boundaries (Dropdown field and menu, dialog, toast); contrast at least 3.0 on panel and window */
   --color-separator: #262f4a; /* sidebar separators; decorative, no minimum contrast */
   --color-text: #fafaff;
   --color-text-secondary: #9aa2c2; /* captions, empty states */
@@ -192,9 +191,9 @@
   --color-read-only: #e8cf96; /* read-only mode indicator in a screen header */
   --color-backdrop: rgba(0, 0, 0, 0.5); /* dims the screen under a dialog */
   --color-shadow: rgba(0, 0, 0, 0.4); /* dialog and toast shadow */
-  /* The dragged item stays in place and reads as inactive, so its text is
-     deliberately below the contrast minimums of normal text. */
-  --color-drag-source-column: #171e34; /* background of the dragged column, left in place */
+  /* The dragged item reads as inactive, so its text is deliberately below the
+     contrast minimums of normal text. */
+  --color-drag-source-column: #171e34; /* background of the dragged column */
   --color-drag-source-card: #1f2744; /* background of a dragged card, and of the cards in a dragged column */
   --color-drag-source-text: #6a7499; /* all text of the dragged item */
 }

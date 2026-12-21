@@ -14,15 +14,17 @@
   opens and selects nothing itself; the parent decides what a click means.
   Read-only does not hide the add buttons yet; decided with the working mode.
   Also receives `drag` (a `Drag`, see the typedefs below; default null, nothing
-  is dragged). The dragged column or card stays where it is, dimmed by colors
-  only; a dimmed column includes its cards and its "Add card" button. An empty
-  bordered slot shows where the item will land. A column slot is as wide as a
-  column and fills the height of the board; a card slot has a fixed height.
-  `dropIndex` counts with the dragged item still in its place: the slot stands
-  before the column or card at that index, and an index equal to the count means
-  after the last one (before "Add column", or above "Add card"). The widget
-  draws exactly what `drag` says and corrects nothing, also when the slot is
-  right next to the dragged item. The add buttons stay visible during a drag.
+  is dragged). During a drag the board shows the order it will have after the
+  release: the dragged column or card itself stands at its destination, dimmed
+  by colors only; a dimmed column includes its cards and its "Add card" button.
+  `dropIndex` is the final position of the dragged item: the preview is the
+  other items with the dragged one inserted at that index. A card dragged to
+  another column leaves its own column. With `dropIndex` null (the cursor is
+  outside the board; for a card `targetColumnId` is null then too) or out of
+  range, the item stays at its original place, dimmed. The widget draws exactly
+  what `drag` says and corrects nothing. The add buttons stay visible during a
+  drag. The events of a card drawn in another column still name the column that
+  holds it in `list`.
   Emits `drag-start` when the left mouse button is pressed on a column name
   (`{ kind: 'column', columnId }`) or anywhere on a card
   (`{ kind: 'card', columnId, cardId }`). A right click only asks for the menu.
@@ -38,9 +40,9 @@
   column without cards shows only its name and "Add card"; long column and
   card names wrap, also inside a word, instead of widening the column; a right
   click on "Add column", "Add card" or the empty background of a column emits
-  nothing. A `drag` whose ids match no column or card draws nothing, and a
-  `dropIndex` out of range draws no slot; the slot in a column without cards
-  stands above "Add card"; dragging does not depend on read-only (decided with
+  nothing. A `drag` whose ids match no column or card changes nothing, neither
+  the order nor the colors; a card dragged into a column without cards stands
+  alone above "Add card"; dragging does not depend on read-only (decided with
   the working mode).
   Counterpart in the GUI: gui/src/widgets/table.rs.
 -->
@@ -55,7 +57,7 @@ import Button from './Button.vue';
  * @typedef {Object} ColumnDrag
  * @property {'column'} kind
  * @property {number} columnId - id of the dragged column
- * @property {number} dropIndex - 0..number of columns; the slot stands before the column at this index in the current order
+ * @property {number | null} dropIndex - final position of the column, 0..number of columns - 1; null when the cursor is outside the board
  */
 
 /**
@@ -65,8 +67,8 @@ import Button from './Button.vue';
  * @property {'card'} kind
  * @property {number} columnId - id of the column the card comes from
  * @property {number} cardId - id of the dragged card, unique within that column
- * @property {number} targetColumnId - id of the column under the drop place
- * @property {number} dropIndex - 0..number of cards in the target column; the slot stands before the card at this index in the current order
+ * @property {number | null} targetColumnId - id of the column under the drop place; null when the cursor is outside the board
+ * @property {number | null} dropIndex - final position of the card in the target column: 0..number of its cards - 1 in the card's own column, 0..number of its cards in another one; null together with `targetColumnId`
  */
 
 /** @typedef {ColumnDrag | CardDrag} Drag */
@@ -89,7 +91,7 @@ const columnDrag = computed(() => {
   return props.list.columns.some((column) => column.id === drag.columnId) ? drag : null;
 });
 
-/** `drag` when it names a card and a target column of this list, otherwise null. */
+/** `drag` when it names a card of this list and a target column of it or none, otherwise null. */
 const cardDrag = computed(() => {
   const drag = props.drag;
   if (drag?.kind !== 'card') {
@@ -97,54 +99,106 @@ const cardDrag = computed(() => {
   }
   const source = props.list.columns.find((column) => column.id === drag.columnId);
   const hasCard = source?.cards.some((card) => card.id === drag.cardId) ?? false;
-  const hasTarget = props.list.columns.some((column) => column.id === drag.targetColumnId);
+  const hasTarget =
+    drag.targetColumnId === null ||
+    props.list.columns.some((column) => column.id === drag.targetColumnId);
   return hasCard && hasTarget ? drag : null;
 });
 
-/** Index of the card slot in `column`, or null when the column has no slot. */
-function cardSlotIndex(column) {
-  const drag = cardDrag.value;
-  if (drag?.targetColumnId !== column.id) {
-    return null;
-  }
-  return drag.dropIndex >= 0 && drag.dropIndex <= column.cards.length ? drag.dropIndex : null;
+/**
+ * `items`, which do not contain `item`, with `item` inserted at `index`. Null
+ * when `index` is null or out of range.
+ */
+function insertAt(items, item, index) {
+  const inRange = Number.isInteger(index) && index >= 0 && index <= items.length;
+  return inRange ? items.toSpliced(index, 0, item) : null;
 }
 
-/** True for the dragged card; card ids repeat between columns. */
-function isDraggedCard(column, card) {
-  return cardDrag.value?.columnId === column.id && cardDrag.value.cardId === card.id;
+/** The columns in the order the board draws them. */
+const previewColumns = computed(() => {
+  const { columns } = props.list;
+  const drag = columnDrag.value;
+  if (drag === null) {
+    return columns;
+  }
+  const dragged = columns.find((column) => column.id === drag.columnId);
+  const others = columns.filter((column) => column !== dragged);
+  return insertAt(others, dragged, drag.dropIndex) ?? columns;
+});
+
+/** The dragged card object, or null when no card is dragged. */
+const draggedCard = computed(() => {
+  const drag = cardDrag.value;
+  if (drag === null) {
+    return null;
+  }
+  const source = props.list.columns.find((column) => column.id === drag.columnId);
+  return source.cards.find((card) => card.id === drag.cardId);
+});
+
+/** Column id to the cards the board draws in that column, in order. */
+const previewCards = computed(() => {
+  const cards = new Map(props.list.columns.map((column) => [column.id, column.cards]));
+  const drag = cardDrag.value;
+  if (drag === null || drag.targetColumnId === null) {
+    return cards;
+  }
+  const dragged = draggedCard.value;
+  const sourceRest = cards.get(drag.columnId).filter((card) => card !== dragged);
+  const targetRest =
+    drag.targetColumnId === drag.columnId ? sourceRest : cards.get(drag.targetColumnId);
+  const target = insertAt(targetRest, dragged, drag.dropIndex);
+  if (target !== null) {
+    cards.set(drag.columnId, sourceRest);
+    cards.set(drag.targetColumnId, target);
+  }
+  return cards;
+});
+
+/** True for the dragged card; compares objects, because card ids repeat between columns. */
+function isDraggedCard(card) {
+  return card === draggedCard.value;
+}
+
+/** Id of the column that holds `card` in `list`; `column` is the one that draws it. */
+function homeColumnId(column, card) {
+  return isDraggedCard(card) ? cardDrag.value.columnId : column.id;
+}
+
+/** `v-for` key: the card id, except for a card from another column, whose id may be taken here. */
+function cardKey(column, card) {
+  return homeColumnId(column, card) === column.id ? card.id : 'from-another-column';
 }
 </script>
 
 <template>
   <div class="board">
-    <template v-for="(column, columnIndex) in list.columns" :key="column.id">
-      <div v-if="columnDrag?.dropIndex === columnIndex" class="column-slot"></div>
-      <div class="column" :class="{ source: columnDrag?.columnId === column.id }">
+    <div
+      v-for="column in previewColumns"
+      :key="column.id"
+      class="column"
+      :class="{ source: columnDrag?.columnId === column.id }"
+    >
+      <div
+        class="column-name"
+        @mousedown.left="emit('drag-start', { kind: 'column', columnId: column.id })"
+        @contextmenu.prevent="emit('column-menu', column.id)"
+      >{{ column.name }}</div>
+      <div v-if="previewCards.get(column.id).length > 0" class="card-list">
         <div
-          class="column-name"
-          @mousedown.left="emit('drag-start', { kind: 'column', columnId: column.id })"
-          @contextmenu.prevent="emit('column-menu', column.id)"
-        >{{ column.name }}</div>
-        <div v-if="column.cards.length > 0 || cardSlotIndex(column) !== null" class="card-list">
-          <template v-for="(card, cardIndex) in column.cards" :key="card.id">
-            <div v-if="cardSlotIndex(column) === cardIndex" class="card-slot"></div>
-            <div
-              class="card"
-              :class="{ source: isDraggedCard(column, card) }"
-              @mousedown.left="emit('drag-start', { kind: 'card', columnId: column.id, cardId: card.id })"
-              @contextmenu.prevent="emit('card-menu', { columnId: column.id, cardId: card.id })"
-            >
-              <div class="card-name">{{ card.name }}</div>
-              <div v-if="card.description !== ''" class="card-description">{{ card.description }}</div>
-            </div>
-          </template>
-          <div v-if="cardSlotIndex(column) === column.cards.length" class="card-slot"></div>
+          v-for="card in previewCards.get(column.id)"
+          :key="cardKey(column, card)"
+          class="card"
+          :class="{ source: isDraggedCard(card) }"
+          @mousedown.left="emit('drag-start', { kind: 'card', columnId: homeColumnId(column, card), cardId: card.id })"
+          @contextmenu.prevent="emit('card-menu', { columnId: homeColumnId(column, card), cardId: card.id })"
+        >
+          <div class="card-name">{{ card.name }}</div>
+          <div v-if="card.description !== ''" class="card-description">{{ card.description }}</div>
         </div>
-        <Button class="add" variant="secondary" fill @click="emit('add-card', column.id)">Add card</Button>
       </div>
-    </template>
-    <div v-if="columnDrag?.dropIndex === list.columns.length" class="column-slot"></div>
+      <Button class="add" variant="secondary" fill @click="emit('add-card', column.id)">Add card</Button>
+    </div>
     <div class="column">
       <Button class="add" variant="secondary" fill @click="emit('add-column')">Add column</Button>
     </div>
@@ -224,7 +278,7 @@ function isDraggedCard(column, card) {
   flex-shrink: 0;
 }
 
-/* The dragged item: colors only, so its size and place do not change. */
+/* The dragged item: colors only, so its size does not change; `dropIndex` sets its place. */
 .column.source {
   background: var(--color-drag-source-column);
 }
@@ -242,25 +296,5 @@ function isDraggedCard(column, card) {
 .card.source .card-name,
 .card.source .card-description {
   color: var(--color-drag-source-text);
-}
-
-/* The empty slots where the dragged item will land. */
-.column-slot,
-.card-slot {
-  box-sizing: border-box;
-  flex-shrink: 0;
-  border: var(--border-width) solid var(--color-border);
-}
-
-/* Counterpart of height(Length::Fill) in Iced. */
-.column-slot {
-  align-self: stretch;
-  width: var(--board-column-width);
-  border-radius: var(--board-column-radius);
-}
-
-.card-slot {
-  height: var(--drop-slot-card-height);
-  border-radius: var(--card-radius);
 }
 </style>
