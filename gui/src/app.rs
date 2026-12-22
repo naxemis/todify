@@ -166,6 +166,9 @@ enum Error {
     /// The data folder could not be opened or created, so there is no storage
     /// and nothing was loaded.
     DataFolderUnavailable(Arc<StorageError>),
+    /// Another instance holds the lock, so there is no storage and nothing was
+    /// loaded.
+    LockedByAnotherInstance(Arc<StorageError>),
     ListsLoadFailed(Arc<StorageError>),
     /// The lists could not be saved; the changes are only in memory.
     ListsSaveFailed(Arc<StorageError>),
@@ -322,8 +325,8 @@ pub(crate) enum Drag {
 }
 
 pub struct App {
-    /// `None` when the data folder could not be opened; every load tries to
-    /// open it again.
+    /// `None` when the storage could not be opened, also because another
+    /// instance holds the lock; every load tries to open it again.
     local_storage: Option<Arc<LocalStorage>>,
     current_screen: Screen,
     lists: Option<ListManager>,
@@ -543,9 +546,11 @@ impl App {
             Message::ErrorRetryRequested => {
                 match self.current_error.take().map(|open| open.error) {
                     Some(Error::ListsSaveFailed(_)) => self.save_lists_task(),
-                    Some(Error::DataFolderUnavailable(_) | Error::ListsLoadFailed(_)) => {
-                        self.load_lists_task()
-                    }
+                    Some(
+                        Error::DataFolderUnavailable(_)
+                        | Error::LockedByAnotherInstance(_)
+                        | Error::ListsLoadFailed(_),
+                    ) => self.load_lists_task(),
                     None => Task::none(),
                 }
             }
@@ -984,8 +989,6 @@ impl App {
         let expanded = open_error.details_expanded;
 
         match &open_error.error {
-            // Full Release (core/local_storage/lock): a lock held by another
-            // instance needs its own title and message.
             Error::DataFolderUnavailable(storage_error) => Some(error::view(
                 palette,
                 "Could not open the data folder",
@@ -993,6 +996,17 @@ impl App {
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
+                startup_error_buttons(),
+            )),
+            Error::LockedByAnotherInstance(storage_error) => Some(error::view(
+                palette,
+                "Todify is already running",
+                "Another Todify window is using your lists. Close it and retry, or quit.",
+                Some(error_detail(storage_error)),
+                expanded,
+                Message::ErrorDetailsToggled,
+                // Full Release (overlays/error): `feat/read-only-mode` adds a
+                // read-only button here.
                 startup_error_buttons(),
             )),
             Error::ListsSaveFailed(storage_error) => Some(error::view(
@@ -1446,9 +1460,7 @@ impl App {
                     storage
                 }
                 Err(error) => {
-                    self.current_error = Some(OpenError::new(Error::DataFolderUnavailable(
-                        Arc::new(error),
-                    )));
+                    self.current_error = Some(OpenError::new(storage_open_error(error)));
                     return Task::none();
                 }
             },
@@ -1593,6 +1605,16 @@ fn can_work_anyway(error: &StorageError) -> bool {
         | StorageError::Serialization { .. }
         | StorageError::DataDirectoryNotFound
         | StorageError::LockedByAnotherInstance { .. } => false,
+    }
+}
+
+/// The error of the dialog for a storage that failed to open with `error`.
+fn storage_open_error(error: StorageError) -> Error {
+    match error {
+        StorageError::LockedByAnotherInstance { .. } => {
+            Error::LockedByAnotherInstance(Arc::new(error))
+        }
+        _ => Error::DataFolderUnavailable(Arc::new(error)),
     }
 }
 
@@ -1762,6 +1784,36 @@ mod tests {
 
         for error in errors {
             assert!(!can_work_anyway(&error), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_held_lock_has_its_own_error() {
+        let error = StorageError::LockedByAnotherInstance {
+            path: PathBuf::from("todify.lock"),
+        };
+
+        let opened = storage_open_error(error);
+
+        assert!(matches!(opened, Error::LockedByAnotherInstance(_)));
+    }
+
+    #[test]
+    fn other_open_errors_mean_an_unavailable_data_folder() {
+        let errors = [
+            StorageError::Io {
+                path: PathBuf::from("todify.lock"),
+                source: io::Error::other("Permission denied"),
+            },
+            StorageError::DataDirectoryNotFound,
+        ];
+
+        for error in errors {
+            // Formatted first, because `storage_open_error` takes the error.
+            let case = format!("{error:?}");
+            let opened = storage_open_error(error);
+
+            assert!(matches!(opened, Error::DataFolderUnavailable(_)), "{case}");
         }
     }
 
