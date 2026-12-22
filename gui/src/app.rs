@@ -10,6 +10,7 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::Arc;
 use todify_core::errors::storage_error::StorageError;
+use todify_core::helpers::directory_sync::DirectorySync;
 use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
@@ -26,11 +27,11 @@ pub enum Message {
     /// The lists were read from disk, at startup or on a retry.
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
     /// The startup snapshot of the loaded lists was written.
-    StartupSnapshotSaved(Result<(), Arc<StorageError>>),
+    StartupSnapshotSaved(Result<DirectorySync, Arc<StorageError>>),
     /// The user pressed Ctrl+S, or Cmd+S on macOS.
     SaveRequested,
     /// A save of the lists ended.
-    ListsSaved(Result<(), Arc<StorageError>>),
+    ListsSaved(Result<DirectorySync, Arc<StorageError>>),
     /// The user asked to close the window; holds its ID.
     CloseRequested(window::Id),
     /// The user closed the question about unsaved changes; the window stays.
@@ -148,6 +149,9 @@ enum Warning {
     /// Holds the copy of the unusable `lists.json`, if there was one.
     ListsRecovered(Option<PathBuf>),
     StartupSnapshotFailed(Arc<StorageError>),
+    /// A file was replaced, but the data folder could not be synced, so the
+    /// change may not survive a crash.
+    DirectorySyncFailed,
 }
 
 enum Error {
@@ -373,11 +377,13 @@ impl App {
                 LoadOutcome::Recovered {
                     manager,
                     kept_corrupt,
+                    directory_sync,
                     ..
                 } => {
                     let manager_clone = manager.clone();
                     self.lists = Some(manager);
                     self.warnings.push(Warning::ListsRecovered(kept_corrupt));
+                    self.warn_on_failed_sync(directory_sync);
                     self.startup_snapshot_task(manager_clone)
                 }
                 LoadOutcome::Missing => {
@@ -393,14 +399,18 @@ impl App {
 
                 Task::none()
             }
-            Message::StartupSnapshotSaved(Ok(())) => Task::none(),
+            Message::StartupSnapshotSaved(Ok(directory_sync)) => {
+                self.warn_on_failed_sync(directory_sync);
+                Task::none()
+            }
             Message::StartupSnapshotSaved(Err(error)) => {
                 self.warnings.push(Warning::StartupSnapshotFailed(error));
                 Task::none()
             }
             Message::SaveRequested => self.save_lists_task(),
-            Message::ListsSaved(Ok(())) => {
+            Message::ListsSaved(Ok(directory_sync)) => {
                 self.save_in_progress = false;
+                self.warn_on_failed_sync(directory_sync);
 
                 if matches!(self.current_error, Some(Error::ListsSaveFailed(_))) {
                     self.current_error = None;
@@ -1278,6 +1288,13 @@ impl App {
             // Full Release (app/mode): the mockup says that dragging does not
             // depend on read-only; the working mode decides whether the item
             // may move.
+        }
+    }
+
+    /// Adds a warning when the data folder could not be synced after a write.
+    fn warn_on_failed_sync(&mut self, directory_sync: DirectorySync) {
+        if directory_sync == DirectorySync::Failed {
+            self.warnings.push(Warning::DirectorySyncFailed);
         }
     }
 
