@@ -1,6 +1,7 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
+mod mode;
 mod warnings;
 
 use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
@@ -23,6 +24,7 @@ use crate::overlays::{
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
+use mode::WorkingMode;
 use warnings::{Warning, WarningQueue};
 
 /// How long a toast stays before it closes itself. An expanded one stays; the
@@ -31,7 +33,8 @@ const TOAST_DURATION: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// The lists were read from disk, at startup or on a retry.
+    /// The lists were read from disk: at startup, on a retry or when read-only
+    /// mode starts.
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
     /// The startup snapshot of the loaded lists was written.
     StartupSnapshotSaved(Result<DirectorySync, Arc<StorageError>>),
@@ -51,6 +54,9 @@ pub enum Message {
     ErrorDismissed,
     /// The user asked to repeat what failed, from the error dialog.
     ErrorRetryRequested,
+    /// The user chose to open the lists read-only, from the dialog of a held
+    /// lock.
+    ReadOnlyRequested,
     /// The user chose to start with empty lists, from the dialog of a failed
     /// load.
     WorkAnywayRequested,
@@ -326,8 +332,11 @@ pub(crate) enum Drag {
 
 pub struct App {
     /// `None` when the storage could not be opened, also because another
-    /// instance holds the lock; every load tries to open it again.
+    /// instance holds the lock; every load in normal mode tries to open it
+    /// again. Always `None` in read-only mode.
     local_storage: Option<Arc<LocalStorage>>,
+    /// What the window may do with the lists.
+    mode: WorkingMode,
     current_screen: Screen,
     lists: Option<ListManager>,
     /// Whether the lists differ from the data last handed off for saving.
@@ -371,8 +380,18 @@ pub struct App {
 
 impl App {
     pub fn new() -> (Self, Task<Message>) {
-        let mut app = Self {
+        let mut app = Self::initial();
+        let load_lists_task = app.load_lists_task();
+
+        (app, load_lists_task)
+    }
+
+    /// The state before the first load. It reads nothing from disk, so tests
+    /// can use it.
+    fn initial() -> Self {
+        Self {
             local_storage: None,
+            mode: WorkingMode::Normal,
             current_screen: Screen::Home,
             lists: None,
             dirty: false,
@@ -391,13 +410,15 @@ impl App {
             context_menu: None,
             pending_action: None,
             drag: None,
-        };
-        let load_lists_task = app.load_lists_task();
-
-        (app, load_lists_task)
+        }
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // Stops here what the mode does not allow, so no arm below checks it.
+        if !self.mode.allows(&message) {
+            return Task::none();
+        }
+
         match message {
             Message::ListsLoaded(Ok(load_outcome)) => match load_outcome {
                 LoadOutcome::Loaded(manager) => {
@@ -553,6 +574,24 @@ impl App {
                     ) => self.load_lists_task(),
                     None => Task::none(),
                 }
+            }
+            Message::ReadOnlyRequested => {
+                // Only the dialog of a held lock leads to read-only mode, also
+                // when the message comes without it.
+                if !matches!(
+                    self.current_error,
+                    Some(OpenError {
+                        error: Error::LockedByAnotherInstance(_),
+                        ..
+                    })
+                ) {
+                    return Task::none();
+                }
+
+                self.current_error = None;
+                // Set first: the load below depends on it.
+                self.mode = WorkingMode::ReadOnly;
+                self.load_lists_task()
             }
             // Sets no `dirty`: until the user changes something, the file stays
             // as it is. Takes no startup snapshot: it would overwrite that
@@ -998,17 +1037,21 @@ impl App {
                 Message::ErrorDetailsToggled,
                 startup_error_buttons(),
             )),
-            Error::LockedByAnotherInstance(storage_error) => Some(error::view(
-                palette,
-                "Todify is already running",
-                "Another Todify window is using your lists. Close it and retry, or quit.",
-                Some(error_detail(storage_error)),
-                expanded,
-                Message::ErrorDetailsToggled,
-                // Full Release (overlays/error): `feat/read-only-mode` adds a
-                // read-only button here.
-                startup_error_buttons(),
-            )),
+            Error::LockedByAnotherInstance(storage_error) => {
+                let [quit, retry] = startup_error_buttons();
+                let read_only = ("Read-only", Variant::Secondary, Message::ReadOnlyRequested);
+
+                Some(error::view(
+                    palette,
+                    "Todify is already running",
+                    "Another Todify window is using your lists. Close it and retry, open the \
+                     lists read-only, or quit.",
+                    Some(error_detail(storage_error)),
+                    expanded,
+                    Message::ErrorDetailsToggled,
+                    [quit, read_only, retry],
+                ))
+            }
             Error::ListsSaveFailed(storage_error) => Some(error::view(
                 palette,
                 "Could not save lists",
@@ -1022,9 +1065,10 @@ impl App {
                     ("Retry", Variant::Primary, Message::ErrorRetryRequested),
                 ],
             )),
-            Error::ListsLoadFailed(storage_error) if can_work_anyway(storage_error) => {
-                // Full Release (overlays/error): a read-only button replaces
-                // "Quit".
+            // Not in read-only mode: empty lists there could only be looked at.
+            Error::ListsLoadFailed(storage_error)
+                if self.mode == WorkingMode::Normal && can_work_anyway(storage_error) =>
+            {
                 let [quit, retry] = startup_error_buttons();
                 let work_anyway = ("Work anyway", Variant::Danger, Message::WorkAnywayRequested);
 
@@ -1048,8 +1092,6 @@ impl App {
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
-                // Full Release (overlays/error): a read-only button replaces
-                // "Quit".
                 startup_error_buttons(),
             )),
         }
@@ -1235,7 +1277,6 @@ impl App {
 
         match action {
             PendingAction::DeleteList(list_id) => {
-                // Full Release (app/mode): skip in read-only mode.
                 if lists.remove(list_id).is_some() {
                     self.dirty = true;
 
@@ -1245,7 +1286,6 @@ impl App {
                 }
             }
             PendingAction::DeleteColumn { list_id, column_id } => {
-                // Full Release (app/mode): skip in read-only mode.
                 // The only error is a missing column, and then there is
                 // nothing to delete.
                 if let Some(list) = lists.get_mut_by_id(list_id)
@@ -1259,7 +1299,6 @@ impl App {
                 column_id,
                 card_id,
             } => {
-                // Full Release (app/mode): skip in read-only mode.
                 // `None` means a missing column or card, and then there is
                 // nothing to delete.
                 if let Some(list) = lists.get_mut_by_id(list_id)
@@ -1433,9 +1472,6 @@ impl App {
 
         if moved {
             self.dirty = true;
-            // Full Release (app/mode): the mockup says that dragging does not
-            // depend on read-only; the working mode decides whether the item
-            // may move.
         }
     }
 
@@ -1446,11 +1482,21 @@ impl App {
         }
     }
 
-    /// Starts reading the lists from disk in the background, at startup and on
-    /// a retry. Opens the storage first when there is none; if that fails, sets
-    /// the error and starts nothing. When the load fails, `lists.json` keeps its
-    /// content; a backup that loads replaces it.
+    /// Starts reading the lists from disk in the background: at startup, on a
+    /// retry and when read-only mode starts. In normal mode opens the storage
+    /// first when there is none; if that fails, sets the error and starts
+    /// nothing. When the load fails, `lists.json` keeps its content; a backup
+    /// that loads replaces it, except in read-only mode, which writes nothing.
     fn load_lists_task(&mut self) -> Task<Message> {
+        // The storage takes the lock, which the other instance holds, so
+        // read-only mode reads without one.
+        if self.mode == WorkingMode::ReadOnly {
+            return Task::perform(
+                async { LocalStorage::load_lists_read_only().map_err(Arc::new) },
+                Message::ListsLoaded,
+            );
+        }
+
         let storage_clone = match &self.local_storage {
             Some(storage) => Arc::clone(storage),
             None => match LocalStorage::new() {
@@ -1473,9 +1519,14 @@ impl App {
     }
 
     /// Starts writing the startup snapshot of the loaded lists in the
-    /// background.
+    /// background. Does nothing in read-only mode.
     fn startup_snapshot_task(&self, list_manager: ListManager) -> Task<Message> {
-        // Loaded lists always have storage, so this never skips their snapshot.
+        if self.mode == WorkingMode::ReadOnly {
+            return Task::none();
+        }
+
+        // In normal mode loaded lists always have storage, so this never skips
+        // their snapshot.
         let Some(storage) = &self.local_storage else {
             return Task::none();
         };
@@ -1492,10 +1543,15 @@ impl App {
     }
 
     /// Starts saving the lists in the background; the only way to
-    /// `save_lists`. Does nothing when the lists are not loaded, when nothing
-    /// changed or when a save is already running.
+    /// `save_lists`. Does nothing in read-only mode, when the lists are not
+    /// loaded, when nothing changed or when a save is already running.
     fn save_lists_task(&mut self) -> Task<Message> {
-        // Full Release (app/mode): no save in read-only mode.
+        // Autosave from `feat/gui-autosave` must go through here too, so this
+        // check covers it.
+        if self.mode == WorkingMode::ReadOnly {
+            return Task::none();
+        }
+
         // Without changes there is nothing to save: it would only overwrite
         // the presave copy with the same data or, after "Work anyway", the
         // unusable file with empty lists.
@@ -1508,9 +1564,9 @@ impl App {
             return Task::none();
         };
 
-        // Loaded lists always have storage, so this never drops a change. It
-        // comes before `dirty` and `save_in_progress` change: a return after
-        // them would leave a save marked as running forever.
+        // In normal mode loaded lists always have storage, so this never drops
+        // a change. It comes before `dirty` and `save_in_progress` change: a
+        // return after them would leave a save marked as running forever.
         let Some(storage) = &self.local_storage else {
             return Task::none();
         };
@@ -1877,5 +1933,103 @@ mod tests {
             error_detail(&error),
             "todify.lock: locked by another instance"
         );
+    }
+
+    /// An app in `mode` with one list that has one column with one card, and
+    /// the IDs of the three.
+    fn app_with_a_card(mode: WorkingMode) -> (App, u16, u8, u16) {
+        let mut lists = ListManager::new();
+        let list_id = lists.add("List").unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let column_id = list.add_column("Column").unwrap();
+        let card_id = list.add_card(column_id, "Card").unwrap();
+
+        let mut app = App::initial();
+        app.mode = mode;
+        app.lists = Some(lists);
+
+        (app, list_id, column_id, card_id)
+    }
+
+    #[test]
+    fn read_only_opens_no_list_form() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::ReadOnly);
+
+        let task = app.update(Message::CreateListRequested);
+
+        assert!(app.list_form.is_none());
+        assert_eq!(task.units(), 0);
+    }
+
+    #[test]
+    fn read_only_starts_no_card_drag() {
+        let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::ReadOnly);
+
+        let _ = app.update(Message::CardDragStarted(list_id, column_id, card_id));
+
+        assert!(app.drag.is_none());
+    }
+
+    #[test]
+    fn normal_mode_starts_a_card_drag() {
+        let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+
+        let _ = app.update(Message::CardDragStarted(list_id, column_id, card_id));
+
+        assert!(matches!(app.drag, Some(Drag::Card { .. })));
+    }
+
+    #[test]
+    fn read_only_starts_no_save() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::ReadOnly);
+        app.dirty = true;
+
+        let task = app.update(Message::SaveRequested);
+
+        assert_eq!(task.units(), 0);
+        assert!(app.dirty);
+        assert!(!app.save_in_progress);
+    }
+
+    /// An app with the dialog of a lock that another instance holds.
+    fn locked_out_app() -> App {
+        let error = StorageError::LockedByAnotherInstance {
+            path: PathBuf::from("todify.lock"),
+        };
+        let mut app = App::initial();
+        app.current_error = Some(OpenError::new(storage_open_error(error)));
+
+        app
+    }
+
+    #[test]
+    fn a_held_lock_can_be_answered_with_read_only_mode() {
+        let mut app = locked_out_app();
+
+        // Dropped without running, so nothing is read from the real folder.
+        let task = app.update(Message::ReadOnlyRequested);
+
+        assert_eq!(app.mode, WorkingMode::ReadOnly);
+        assert!(app.current_error.is_none());
+        assert!(app.local_storage.is_none());
+        assert_eq!(task.units(), 1);
+    }
+
+    #[test]
+    fn read_only_is_not_entered_without_a_held_lock() {
+        let other_error =
+            Error::DataFolderUnavailable(Arc::new(StorageError::DataDirectoryNotFound));
+
+        for open_error in [None, Some(OpenError::new(other_error))] {
+            let had_error = open_error.is_some();
+            let mut app = App::initial();
+            app.current_error = open_error;
+
+            let task = app.update(Message::ReadOnlyRequested);
+
+            assert_eq!(app.mode, WorkingMode::Normal);
+            assert_eq!(app.current_error.is_some(), had_error);
+            assert_eq!(task.units(), 0);
+        }
     }
 }
