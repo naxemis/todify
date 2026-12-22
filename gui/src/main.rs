@@ -2,13 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/read-only-mode
-// todo(core/local_storage): Open the storage without the lock for reading only; a recovery then writes nothing.
-// todo(app/mode): Add a working mode (normal or read-only); every save path checks it before writing, also the startup snapshot.
-// todo(app/mode): Block editing and dragging in read-only mode.
-// todo(screens/list): Show the "Read-only" label next to the list name.
-// todo(overlays/error): Add a read-only button to the lock error variant.
-
 // Branch: feat/gui-autosave
 // todo(app/save): Save 5 seconds after the last change.
 // todo(app/save): After a failed autosave, wait for the next change instead of retrying in a loop.

@@ -44,7 +44,7 @@ The author chose the color palettes and decided how each part should look and be
 - [ ] Sort cards by their properties
 - [ ] Welcome screen
 - [ ] Settings screen and user preferences
-- [ ] Read-only mode and working with a corrupt lists file
+- [x] Read-only mode and working with a corrupt lists file
 - [ ] Autosave after a period of inactivity
 - [x] Single-instance lock
 - [x] Warnings shown as toasts

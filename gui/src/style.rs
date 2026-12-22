@@ -23,8 +23,7 @@
 //! hovered one, and a disabled widget looks like an active one.
 
 // Not used yet: the Settings screen's spacing, dropdown and theme choice
-// (`feat/gui-settings`) and `text::read_only` (`feat/read-only-mode`). Remove
-// this once both are in.
+// (`feat/gui-settings`). Remove this once that screen is in.
 #![allow(dead_code)]
 
 pub mod button;
