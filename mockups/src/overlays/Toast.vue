@@ -1,11 +1,14 @@
 <!--
   Toast: a short warning that does not need a decision, for example that the
   lists were recovered from a backup. A column: a first row with the title and
-  a "×" button, and the message below it. There is no icon.
+  a "×" button, the message below it and, under them, an optional technical
+  detail. There is no icon.
   The title has the warning color (`--color-toast-title`) and the message has
   the secondary text color.
-  Receives `title` and `message` (both required). Holds no state of its own.
-  Emits `dismiss`, without a parameter, when the "×" button is clicked; the
+  Receives `title` and `message` (both required), `detail` (default "") and
+  `detailExpanded` (default false). Holds no state of its own.
+  Emits `dismiss`, without a parameter, when the "×" button is clicked, and
+  `toggle-detail`, also without one, when the details switch is clicked; the
   parent decides what happens next. In the GUI the toast also disappears by
   itself after a while; the mockup is static and stays visible. Only one toast
   is visible at a time; the queue of warnings belongs to `App`, not to the
@@ -14,9 +17,11 @@
   overlay layer, not to the toast.
   The box has a `--color-border` outline, like the Dropdown menu, so it stands
   out from the surface under it.
-  The width follows the widest line (title row or message), up to
-  `--toast-max-width`; past the maximum the text wraps. There is no minimum
-  width because Iced's `container` has only `max_width`.
+  The detail is hidden in the shared Details widget, `--toast-details-gap`
+  below the message. An empty `detail` renders no section at all.
+  The width follows the widest line (title row, message, details switch or open
+  detail), up to `--toast-max-width`; past the maximum the text wraps. There is
+  no minimum width because Iced's `container` has only `max_width`.
   Edge cases: a long title and a long message wrap, including long paths
   without spaces; the "×" stays at the top right, level with the first line
   of the title.
@@ -28,15 +33,20 @@
 
 <script setup>
 import Button from '../widgets/Button.vue';
+import Details from '../widgets/Details.vue';
 
 defineProps({
   /** Title of the warning. */
   title: { type: String, required: true },
   /** Text of the warning. */
   message: { type: String, required: true },
+  /** Technical description of the problem; an empty string hides it. */
+  detail: { type: String, default: '' },
+  /** Show the detail instead of only the "More details" switch. */
+  detailExpanded: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['dismiss']);
+const emit = defineEmits(['dismiss', 'toggle-detail']);
 </script>
 
 <template>
@@ -47,7 +57,15 @@ const emit = defineEmits(['dismiss']);
         <Button variant="secondary" compact @click="emit('dismiss')">×</Button>
       </div>
     </div>
-    <div class="message">{{ message }}</div>
+    <div class="body">
+      <div class="message">{{ message }}</div>
+      <Details
+        v-if="detail !== ''"
+        :detail="detail"
+        :expanded="detailExpanded"
+        @toggle="emit('toggle-detail')"
+      />
+    </div>
   </div>
 </template>
 
@@ -64,6 +82,15 @@ const emit = defineEmits(['dismiss']);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--toast-radius);
   box-shadow: 0 var(--overlay-shadow-offset-y) var(--overlay-shadow-blur) var(--color-shadow);
+}
+
+/* The message and the details, with their own, larger gap. The header stays
+   outside: it fills the width in Iced, so a nested column holding it would
+   fill too and no longer count toward the width of the toast. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--toast-details-gap);
 }
 
 /* The title and the "×" have the same line height, so aligning them to the

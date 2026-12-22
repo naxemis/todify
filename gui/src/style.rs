@@ -92,6 +92,8 @@ pub const DIALOG_WIDTH: f32 = 360.0;
 pub const DIALOG_PADDING: f32 = 16.0;
 /// Between title, body and button row, and between the fields in the body.
 pub const DIALOG_GAP: f32 = 12.0;
+/// Between the "More details" switch and the detail, in the error dialog and the toast.
+pub const DETAILS_GAP: f32 = 4.0;
 /// Multi-line text field, e.g. the card description; fixed, the text scrolls inside.
 pub const TEXT_AREA_HEIGHT: f32 = 120.0;
 /// Inside a multi-line text field; a single-line field centers its text instead.
@@ -105,6 +107,8 @@ pub const TOAST_OFFSET: f32 = 16.0;
 pub const TOAST_GAP: f32 = 4.0;
 /// Between the title and the "×" button.
 pub const TOAST_CLOSE_GAP: f32 = 8.0;
+/// Between the content of the toast and its details section.
+pub const TOAST_DETAILS_GAP: f32 = 8.0;
 /// Must match `window_size` in `gui/src/main.rs`.
 pub const FRAME_WIDTH: f32 = 640.0;
 pub const FRAME_HEIGHT: f32 = 480.0;
@@ -658,6 +662,7 @@ mod tests {
             ("--dialog-width", Number(DIALOG_WIDTH)),
             ("--dialog-padding", Number(DIALOG_PADDING)),
             ("--dialog-gap", Number(DIALOG_GAP)),
+            ("--details-gap", Number(DETAILS_GAP)),
             ("--text-area-height", Number(TEXT_AREA_HEIGHT)),
             ("--text-area-padding-y", Number(TEXT_AREA_PADDING_Y)),
             ("--toast-max-width", Number(TOAST_MAX_WIDTH)),
@@ -665,6 +670,7 @@ mod tests {
             ("--toast-offset", Number(TOAST_OFFSET)),
             ("--toast-gap", Number(TOAST_GAP)),
             ("--toast-close-gap", Number(TOAST_CLOSE_GAP)),
+            ("--toast-details-gap", Number(TOAST_DETAILS_GAP)),
             ("--frame-width", Number(FRAME_WIDTH)),
             ("--frame-height", Number(FRAME_HEIGHT)),
             ("--button-radius", Number(BUTTON_RADIUS)),

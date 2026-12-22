@@ -11,9 +11,14 @@ use iced::{Element, Length};
 use crate::overlays::dialog;
 use crate::style::{self, Palette};
 use crate::widgets::button::Variant;
+use crate::widgets::details;
 
 /// The dialog with `title`, `message` and the optional technical `detail` on
 /// its backdrop.
+///
+/// The `detail` is hidden behind the switch of [`details::view`]: it shows only
+/// when `expanded`, and the switch emits `on_toggle`. Without a `detail` there
+/// is no switch.
 ///
 /// Each button is `(label, variant, message)`, as in [`dialog::view`], and the
 /// order is kept. The result is meant to be a layer of a `stack` that covers
@@ -23,6 +28,8 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     title: &'a str,
     message: &'a str,
     detail: Option<String>,
+    expanded: bool,
+    on_toggle: Message,
     buttons: impl IntoIterator<Item = (&'a str, Variant, Message)>,
 ) -> Element<'a, Message> {
     // `WordOrGlyph`: a path has no spaces, so it breaks between glyphs.
@@ -35,13 +42,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
 
     // Pushed only when present, so no empty gap is left under the message.
     if let Some(detail) = detail {
-        content = content.push(
-            text(detail)
-                .size(style::FONT_SIZE_CAPTION)
-                .wrapping(text::Wrapping::WordOrGlyph)
-                .width(Length::Fill)
-                .style(move |_theme| style::text::secondary(palette)),
-        );
+        content = content.push(details::view(palette, detail, expanded, on_toggle));
     }
 
     let frame = dialog::view(palette, title, content.into(), buttons);

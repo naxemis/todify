@@ -158,7 +158,7 @@ function errorOverlay(props) {
     kind: 'dialog',
     component: ErrorDialog,
     props,
-    events: logEvents(['choose']),
+    events: logEvents(['choose', 'toggle-detail']),
   });
 }
 
@@ -233,7 +233,7 @@ function toastOverlay(props) {
     kind: 'toast',
     component: Toast,
     props,
-    events: logEvents(['dismiss']),
+    events: logEvents(['dismiss', 'toggle-detail']),
   });
 }
 
@@ -337,6 +337,12 @@ const loadErrorMvp = errorOverlay({
   buttons: STARTUP_ERROR_BUTTONS,
 });
 
+const loadErrorMvpLongPath = errorOverlay({
+  ...loadErrorMvp.props,
+  detail: `${LONG_DATA_PATH}: expected value at line 1 column 1`,
+  detailExpanded: true,
+});
+
 const dataFolderError = errorOverlay({
   title: 'Could not open the data folder',
   message: 'Todify cannot open or create the folder for its files. Retry, or quit.',
@@ -357,6 +363,8 @@ const saveError = errorOverlay({
   detail: 'Permission denied (os error 13)',
   buttons: SAVE_ERROR_BUTTONS,
 });
+
+const saveErrorExpanded = errorOverlay({ ...saveError.props, detailExpanded: true });
 
 const saveErrorNoDetail = errorOverlay({
   title: 'Could not save lists',
@@ -418,6 +426,15 @@ const longMessageToast = toastOverlay({
 const longTitleToast = toastOverlay({
   title: 'Could not save the startup snapshot of your lists',
   message: 'Todify will keep working, but there is no copy of the lists from before this session.',
+  detail: `${DATA_DIR}temp_startup_lists.json: Permission denied (os error 13)`,
+});
+
+const longTitleToastExpanded = toastOverlay({ ...longTitleToast.props, detailExpanded: true });
+
+const longPathToast = toastOverlay({
+  ...longTitleToast.props,
+  detail: `${LONG_DATA_PATH}: Permission denied (os error 13)`,
+  detailExpanded: true,
 });
 
 /**
@@ -536,6 +553,12 @@ const records = [
   welcomeScene('welcome-loading', 'Welcome · loading', true),
   welcomeScene('welcome-load-error', 'Welcome · load error', true, loadError),
   welcomeScene('welcome-load-error-mvp', 'Welcome · load error, MVP', true, loadErrorMvp),
+  welcomeScene(
+    'welcome-load-error-mvp-details',
+    'Welcome · load error, MVP, details',
+    true,
+    loadErrorMvpLongPath,
+  ),
   welcomeScene('welcome-data-folder-error', 'Welcome · data folder error', true, dataFolderError),
   homeScene('home', 'Home', typicalLists),
   homeScene('home-no-lists', 'Home · no lists', noLists),
@@ -613,6 +636,9 @@ const records = [
     overlay: deleteConfirm(longNames[0].name),
   }),
   listScene('list-save-error', 'List · save error', typicalLists, { overlay: saveError }),
+  listScene('list-save-error-details', 'List · save error, details', typicalLists, {
+    overlay: saveErrorExpanded,
+  }),
   listScene('list-save-error-no-detail', 'List · save error, no detail', typicalLists, {
     overlay: saveErrorNoDetail,
   }),
@@ -633,6 +659,12 @@ const records = [
   }),
   listScene('list-toast-long-title', 'List · toast, long title', typicalLists, {
     overlay: longTitleToast,
+  }),
+  listScene('list-toast-long-title-details', 'List · toast, long title, details', typicalLists, {
+    overlay: longTitleToastExpanded,
+  }),
+  listScene('list-toast-long-path-details', 'List · toast, long path, details', typicalLists, {
+    overlay: longPathToast,
   }),
   settingsScene('settings', 'Settings'),
   settingsScene('settings-theme-menu-open', 'Settings · theme menu', { themeMenuOpen: true }),
