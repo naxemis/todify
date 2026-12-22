@@ -1,10 +1,6 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-// MVP fixes:
-// Branch: fix/gui-settings-button
-// todo(widgets/sidebar): Hide the settings button until the Settings screen has content.
-
 // Full Release:
 // Branch: feat/gui-toast
 // todo(overlays/toast): Show warnings as a toast that dismisses itself.

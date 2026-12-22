@@ -1,8 +1,8 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-//! The sidebar, from `mockups/src/widgets/Sidebar.vue`: "Home", the lists and
-//! "Settings".
+//! The sidebar, from `mockups/src/widgets/Sidebar.vue`: "Home" and the lists.
+//! The mockup also has "Settings", which is not shown yet.
 
 use iced::widget::{button, column, container, mouse_area, rule, scrollable, text};
 use iced::{Element, Length, alignment, padding};
@@ -48,14 +48,8 @@ pub(crate) fn view<'a>(
         ),
         separator(palette),
         lists_area,
-        separator(palette),
-        text_button::view(
-            palette,
-            Variant::Secondary,
-            "Settings",
-            true,
-            Message::SettingsOpened
-        ),
+        // Full Release (widgets/sidebar): `feat/gui-settings` brings back the
+        // separator and the "Settings" button here.
     ]
     .spacing(style::SIDEBAR_ITEM_GAP)
     .padding(style::SIDEBAR_PADDING);
@@ -107,7 +101,7 @@ fn empty_row<'a>(palette: Palette) -> Element<'a, Message> {
         .into()
 }
 
-/// The line between Home, the lists and Settings.
+/// The line between Home and the lists.
 fn separator<'a>(palette: Palette) -> Element<'a, Message> {
     rule::horizontal(style::BORDER_WIDTH)
         .style(move |_theme| style::sidebar::separator(palette))
