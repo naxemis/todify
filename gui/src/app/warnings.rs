@@ -97,8 +97,14 @@ impl WarningQueue {
     }
 
     /// The number of the visible toast. `None` when there is no toast.
-    pub(super) fn toast_number(&self) -> Option<u64> {
+    fn toast_number(&self) -> Option<u64> {
         (!self.warnings.is_empty()).then_some(self.toast_number)
+    }
+
+    /// The number of the toast whose time is running. `None` when there is no
+    /// toast, or when its detail is expanded, so it stays while it is read.
+    pub(super) fn timer_number(&self) -> Option<u64> {
+        self.toast_number().filter(|_| !self.details_expanded)
     }
 
     /// Whether the visible toast shows its technical detail.
@@ -124,10 +130,11 @@ impl WarningQueue {
     }
 
     /// Closes the visible toast when its time ran out. Does nothing when
-    /// `number` belongs to a toast that is already closed: its timer message
-    /// may have been on the way while it was closed.
+    /// `number` belongs to a toast that is already closed, or when the detail
+    /// is expanded: the timer message may have been on the way while the toast
+    /// was closed or expanded.
     pub(super) fn expire(&mut self, number: u64) {
-        if number == self.toast_number {
+        if self.timer_number() == Some(number) {
             self.dismiss();
         }
     }
@@ -313,6 +320,55 @@ mod tests {
         queue.push(failed_sync("data"));
 
         assert!(queue.details_expanded());
+    }
+
+    #[test]
+    fn an_expanded_toast_has_no_timer_number() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_snapshot());
+
+        queue.toggle_details();
+
+        assert!(queue.timer_number().is_none());
+    }
+
+    #[test]
+    fn the_current_number_keeps_an_expanded_toast() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_snapshot());
+        let number = queue.timer_number().unwrap();
+        // The timer message was already on the way.
+        queue.toggle_details();
+
+        queue.expire(number);
+
+        assert!(queue.current().is_some());
+    }
+
+    #[test]
+    fn a_collapsed_toast_can_expire_again() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_snapshot());
+        let number = queue.timer_number().unwrap();
+        queue.toggle_details();
+
+        queue.toggle_details();
+        assert_eq!(queue.timer_number(), Some(number));
+
+        queue.expire(number);
+        assert!(queue.current().is_none());
+    }
+
+    #[test]
+    fn the_toast_after_a_dismissed_expanded_one_has_a_timer_number() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_snapshot());
+        queue.push(failed_sync("data"));
+        queue.toggle_details();
+
+        queue.dismiss();
+
+        assert!(queue.timer_number().is_some());
     }
 
     #[test]

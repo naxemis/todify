@@ -25,7 +25,8 @@ use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
 use warnings::{Warning, WarningQueue};
 
-/// How long a toast stays before it closes itself.
+/// How long a toast stays before it closes itself. An expanded one stays; the
+/// full time starts again when its detail is hidden.
 const TOAST_DURATION: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
@@ -772,16 +773,18 @@ impl App {
         title.to_owned()
     }
 
-    /// The timer of the visible toast and the events that no widget reports:
-    /// the release that ends a drag, the keyboard shortcuts and the request to
-    /// close the window. A release comes from here, not from a `mouse_area`,
-    /// which stays silent when the cursor is outside it, also outside the
-    /// window. It listens without a drag too: a quick click can press and
-    /// release before a new subscription starts.
+    /// The timer of the visible toast, unless its detail is expanded, and the
+    /// events that no widget reports: the release that ends a drag, the
+    /// keyboard shortcuts and the request to close the window. A release comes
+    /// from here, not from a `mouse_area`, which stays silent when the cursor
+    /// is outside it, also outside the window. It listens without a drag too: a
+    /// quick click can press and release before a new subscription starts.
     pub fn subscription(&self) -> Subscription<Message> {
         // The number is part of the identity of the timer: a new toast starts a
         // new timer with the full time, and the timer of a closed one stops.
-        let toast_timer = match self.warnings.toast_number() {
+        // Expanding the detail stops the timer too, and hiding it starts a new
+        // one, again with the full time.
+        let toast_timer = match self.warnings.timer_number() {
             Some(number) => iced::time::every(TOAST_DURATION)
                 .with(number)
                 .map(|(number, _)| Message::ToastExpired(number)),
