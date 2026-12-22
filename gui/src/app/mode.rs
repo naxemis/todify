@@ -3,14 +3,16 @@
 
 use super::Message;
 
-/// What the window may do with the lists. Read-only mode lasts until the
-/// window closes.
+/// What the window may do with the lists. Read-only mode ends when a refresh of
+/// the lists gets the lock and can take them over; the window never goes back to
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WorkingMode {
     /// The lists can change and are saved.
     Normal,
-    /// Another instance holds the lock: the lists can only be looked at, so
-    /// nothing may change in memory or be written to disk.
+    /// Another instance held the lock and this window does not hold it yet: the
+    /// lists can only be looked at, so the user may change nothing in memory and
+    /// nothing may be written to the lists files.
     ReadOnly,
 }
 
@@ -60,7 +62,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::StartupSnapshotSaved(_)
         | Message::RefreshRequested
         | Message::AutoRefreshDue
-        | Message::ListsRefreshed(_)
+        | Message::ListsRefreshed(..)
         | Message::SaveRequested
         | Message::ListsSaved(_)
         | Message::CloseRequested(_)
@@ -146,7 +148,7 @@ mod tests {
             Message::HomeOpened,
             Message::RefreshRequested,
             Message::AutoRefreshDue,
-            Message::ListsRefreshed(Ok(LoadOutcome::Missing)),
+            Message::ListsRefreshed(Ok(LoadOutcome::Missing), None),
             Message::SaveRequested,
             Message::ErrorRetryRequested,
             Message::QuitRequested,

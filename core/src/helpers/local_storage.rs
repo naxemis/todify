@@ -52,6 +52,7 @@ struct ListsFile<'manager> {
 /// Lists are only serialized through this struct. When reading, the JSON is first
 /// parsed as a `serde_json::Value` so that `format_version` can be checked before the
 /// list data is deserialized.
+#[derive(Debug)]
 pub struct LocalStorage {
     app_directory: PathBuf,
     lists_path: PathBuf,
@@ -180,9 +181,10 @@ impl LocalStorage {
 
     /// Loads the lists without the lock and without writing anything.
     ///
-    /// This is for showing the lists while another instance holds the lock. No storage is
-    /// created, so there is nothing to save with. Neither the `todify` directory nor
-    /// `todify.lock` is created or opened.
+    /// This is for showing the lists while another instance holds the lock, and for reading
+    /// them when the lock is taken over from it, because a loaded backup must not replace
+    /// `lists.json` then. No storage is created, so there is nothing to save with. Neither
+    /// the `todify` directory nor `todify.lock` is created or opened.
     ///
     /// The candidates and their errors are the same as in [`Self::load_lists`]. A loaded
     /// backup is returned as [`LoadOutcome::Recovered`] but is not written back to
@@ -306,12 +308,13 @@ impl LocalStorage {
     /// Creates storage inside the `todify` subdirectory of `data_directory`.
     ///
     /// Creates the `todify` directory if it does not exist and locks `todify.lock` in it.
-    /// This is used by [`Self::new`] and lets tests run against a temporary directory.
+    /// This is used by [`Self::new`] and lets tests run against a temporary directory. It is
+    /// public for the tests of other crates.
     ///
     /// Returns [`StorageError::LockedByAnotherInstance`] if another storage holds the lock,
     /// or [`StorageError::Io`] if the directory cannot be created or `todify.lock` cannot
     /// be opened or locked.
-    fn with_data_directory(data_directory: PathBuf) -> Result<Self, StorageError> {
+    pub fn with_data_directory(data_directory: PathBuf) -> Result<Self, StorageError> {
         let app_directory = data_directory.join(Self::APP_DIRECTORY_NAME);
         let lists_path = app_directory.join(Self::LISTS_FILE_NAME);
         let temp_lists_path = app_directory.join("temp_lists.json");

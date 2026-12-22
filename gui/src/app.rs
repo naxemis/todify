@@ -31,7 +31,8 @@ use warnings::{Warning, WarningQueue};
 /// full time starts again when its detail is hidden.
 const TOAST_DURATION: Duration = Duration::from_secs(10);
 
-/// How often read-only mode reads the lists again on its own.
+/// How often read-only mode tries for the lock and reads the lists again on its
+/// own.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Which failed refresh in a row shows a toast; the later ones are silent. Not
@@ -50,9 +51,13 @@ pub enum Message {
     /// Time for read-only mode to read the lists again on its own:
     /// [`REFRESH_INTERVAL`] passed or the window got the focus.
     AutoRefreshDue,
-    /// A refresh of the lists ended. It is apart from `ListsLoaded`, because
-    /// a failure here must not open a dialog.
-    ListsRefreshed(Result<LoadOutcome, Arc<StorageError>>),
+    /// A refresh of the lists ended; holds what it read first and the storage
+    /// second, `None` when it did not get the lock. It is apart from
+    /// `ListsLoaded`, because a failure here must not open a dialog.
+    ListsRefreshed(
+        Result<LoadOutcome, Arc<StorageError>>,
+        Option<Arc<LocalStorage>>,
+    ),
     /// The user pressed Ctrl+S, or Cmd+S on macOS.
     SaveRequested,
     /// A save of the lists ended.
@@ -348,7 +353,8 @@ pub(crate) enum Drag {
 pub struct App {
     /// `None` when the storage could not be opened, also because another
     /// instance holds the lock; every load in normal mode tries to open it
-    /// again. Always `None` in read-only mode.
+    /// again. Always `None` in read-only mode: the refresh that gets the lock
+    /// stores it here and ends that mode.
     local_storage: Option<Arc<LocalStorage>>,
     /// What the window may do with the lists.
     mode: WorkingMode,
@@ -494,10 +500,7 @@ impl App {
                 self.refresh_lists_task()
             }
             Message::AutoRefreshDue => self.refresh_lists_task(),
-            Message::ListsRefreshed(result) => {
-                self.finish_refresh(result);
-                Task::none()
-            }
+            Message::ListsRefreshed(result, storage) => self.finish_refresh(result, storage),
             Message::SaveRequested => self.save_lists_task(),
             Message::ListsSaved(Ok(directory_sync)) => {
                 self.save_in_progress = false;
@@ -1547,8 +1550,8 @@ impl App {
     /// nothing. When the load fails, `lists.json` keeps its content; a backup
     /// that loads replaces it, except in read-only mode, which writes nothing.
     fn load_lists_task(&mut self) -> Task<Message> {
-        // The storage takes the lock, which the other instance holds, so
-        // read-only mode reads without one.
+        // Without storage: it takes the lock, and read-only mode takes that
+        // over only in a refresh, see `Self::refresh_lists_task`.
         if self.mode == WorkingMode::ReadOnly {
             return Task::perform(
                 async { LocalStorage::load_lists_read_only().map_err(Arc::new) },
@@ -1586,9 +1589,9 @@ impl App {
         self.mode == WorkingMode::ReadOnly && self.lists.is_some()
     }
 
-    /// Starts reading the lists from disk again in the background. Does
-    /// nothing when [`Self::can_refresh`] is false or when a refresh is already
-    /// running.
+    /// Starts trying for the lock and reading the lists from disk again, both in
+    /// the background. Does nothing when [`Self::can_refresh`] is false or when
+    /// a refresh is already running.
     fn refresh_lists_task(&mut self) -> Task<Message> {
         if !self.can_refresh() || self.refresh_in_progress {
             return Task::none();
@@ -1597,16 +1600,38 @@ impl App {
         self.refresh_in_progress = true;
 
         Task::perform(
-            async { LocalStorage::load_lists_read_only().map_err(Arc::new) },
-            Message::ListsRefreshed,
+            async {
+                // The lock goes first. A read before it could miss the last save
+                // of a window that is closing, and the next save from here would
+                // erase that change. A successful try keeps the lock, because a
+                // try only to check it could get in the way of a window that is
+                // starting. A failed one is no failure of the refresh: the other
+                // window usually still runs.
+                let storage = LocalStorage::new().ok().map(Arc::new);
+                // Not `load_lists`, which writes a loaded backup to `lists.json`.
+                let result = LocalStorage::load_lists_read_only().map_err(Arc::new);
+
+                (result, storage)
+            },
+            |(result, storage)| Message::ListsRefreshed(result, storage),
         )
     }
 
     /// Ends the refresh. Only a loaded `lists.json` replaces the lists; after a
     /// failure they stay on screen, also when a backup loads, because it is
     /// older than them. A success ends the series of failures. Unlike the first
-    /// load, it takes no snapshot and opens no dialog.
-    fn finish_refresh(&mut self, result: Result<LoadOutcome, Arc<StorageError>>) {
+    /// load, it opens no dialog.
+    ///
+    /// `storage` is there when the refresh got the lock. A success then ends
+    /// read-only mode as a normal start would, also with the startup snapshot of
+    /// loaded lists. A failure drops `storage` before this returns, which
+    /// releases the lock: the window stays read-only, so no save from it can
+    /// overwrite `lists.json` with older lists.
+    fn finish_refresh(
+        &mut self,
+        result: Result<LoadOutcome, Arc<StorageError>>,
+        storage: Option<Arc<LocalStorage>>,
+    ) -> Task<Message> {
         // Before anything else, so no result can leave refreshing blocked.
         self.refresh_in_progress = false;
 
@@ -1619,8 +1644,19 @@ impl App {
                 {
                     self.selected_list = None;
                 }
-                self.lists = Some(manager);
                 self.failed_refreshes = 0;
+
+                let Some(storage) = storage else {
+                    self.lists = Some(manager);
+                    return Task::none();
+                };
+
+                let manager_clone = manager.clone();
+                self.lists = Some(manager);
+                self.leave_read_only(storage);
+                // After the mode and the storage, because the snapshot needs
+                // both.
+                return self.startup_snapshot_task(manager_clone);
             }
             // With no lists on screen, a missing file only means that the
             // other window has not saved anything yet.
@@ -1631,12 +1667,28 @@ impl App {
                     .is_some_and(|lists| lists.get_all().is_empty()) =>
             {
                 self.failed_refreshes = 0;
+
+                // No snapshot, as after a first load that finds no file.
+                if let Some(storage) = storage {
+                    self.leave_read_only(storage);
+                }
             }
             Ok(LoadOutcome::Missing | LoadOutcome::Recovered { .. }) => {
                 self.warn_on_failed_refresh(None);
             }
             Err(error) => self.warn_on_failed_refresh(Some(error)),
         }
+
+        // A `storage` that no arm took is dropped here, with its lock.
+        Task::none()
+    }
+
+    /// Switches to normal mode with `storage`, which holds the lock. The lists on
+    /// screen must be the ones read after that lock was taken. Sets no `dirty`:
+    /// they are what is on disk.
+    fn leave_read_only(&mut self, storage: Arc<LocalStorage>) {
+        self.local_storage = Some(storage);
+        self.mode = WorkingMode::Normal;
     }
 
     /// Counts a failed refresh and adds a warning with `cause` when this is the
@@ -1899,6 +1951,7 @@ mod tests {
     use iced::keyboard::{Key, Location, Modifiers};
     use std::io;
     use std::path::PathBuf;
+    use tempfile::TempDir;
 
     /// The message for a press of the key `code` that types `letter`.
     fn press(letter: &str, code: Code, modifiers: Modifiers, repeat: bool) -> Option<Message> {
@@ -2297,7 +2350,7 @@ mod tests {
         let (mut app, list_id) = refreshing_app();
         let _ = app.update(Message::RefreshRequested);
 
-        let task = app.update(Message::ListsRefreshed(result));
+        let task = app.update(Message::ListsRefreshed(result, None));
 
         assert_eq!(task.units(), 0);
         assert!(!app.refresh_in_progress);
@@ -2318,7 +2371,10 @@ mod tests {
         let mut newer = app.lists.clone().unwrap();
         newer.rename(list_id, "Renamed").unwrap();
 
-        let task = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Loaded(newer))));
+        let task = app.update(Message::ListsRefreshed(
+            Ok(LoadOutcome::Loaded(newer)),
+            None,
+        ));
 
         assert_eq!(task.units(), 0);
         assert!(!app.refresh_in_progress);
@@ -2335,7 +2391,10 @@ mod tests {
         let mut newer = app.lists.clone().unwrap();
         newer.remove(list_id);
 
-        let _ = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Loaded(newer))));
+        let _ = app.update(Message::ListsRefreshed(
+            Ok(LoadOutcome::Loaded(newer)),
+            None,
+        ));
 
         assert!(app.selected_list.is_none());
         assert!(matches!(app.current_screen, Screen::List));
@@ -2348,7 +2407,7 @@ mod tests {
         app.lists = Some(ListManager::new());
         app.refresh_in_progress = true;
 
-        let _ = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Missing)));
+        let _ = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Missing), None));
 
         assert!(!app.refresh_in_progress);
         assert!(app.warnings.current().is_none());
@@ -2392,7 +2451,7 @@ mod tests {
         let (mut app, ..) = app_with_a_card(WorkingMode::ReadOnly);
         let _ = app.update(Message::RefreshRequested);
         let error = Arc::new(StorageError::DataDirectoryNotFound);
-        let _ = app.update(Message::ListsRefreshed(Err(error)));
+        let _ = app.update(Message::ListsRefreshed(Err(error), None));
 
         let task = app.update(Message::RefreshRequested);
 
@@ -2404,7 +2463,7 @@ mod tests {
         let error = Arc::new(StorageError::DataDirectoryNotFound);
 
         let _ = app.update(Message::AutoRefreshDue);
-        let _ = app.update(Message::ListsRefreshed(Err(error)));
+        let _ = app.update(Message::ListsRefreshed(Err(error), None));
     }
 
     /// Whether the visible toast of `app` tells about a failed refresh.
@@ -2458,7 +2517,10 @@ mod tests {
         fail_an_automatic_refresh(&mut app);
         let lists = app.lists.clone().unwrap();
 
-        let _ = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Loaded(lists))));
+        let _ = app.update(Message::ListsRefreshed(
+            Ok(LoadOutcome::Loaded(lists)),
+            None,
+        ));
 
         fail_an_automatic_refresh(&mut app);
         assert!(!shows_refresh_warning(&app));
@@ -2473,7 +2535,7 @@ mod tests {
         app.lists = Some(ListManager::new());
         fail_an_automatic_refresh(&mut app);
 
-        let _ = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Missing)));
+        let _ = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Missing), None));
 
         fail_an_automatic_refresh(&mut app);
         assert!(!shows_refresh_warning(&app));
@@ -2489,7 +2551,7 @@ mod tests {
 
         let _ = app.update(Message::RefreshRequested);
         let error = Arc::new(StorageError::DataDirectoryNotFound);
-        let _ = app.update(Message::ListsRefreshed(Err(error)));
+        let _ = app.update(Message::ListsRefreshed(Err(error), None));
 
         assert!(shows_refresh_warning(&app));
     }
@@ -2501,7 +2563,7 @@ mod tests {
 
         let task = app.update(Message::RefreshRequested);
         let error = Arc::new(StorageError::DataDirectoryNotFound);
-        let _ = app.update(Message::ListsRefreshed(Err(error)));
+        let _ = app.update(Message::ListsRefreshed(Err(error), None));
 
         assert_eq!(task.units(), 0);
         assert!(shows_refresh_warning(&app));
@@ -2573,5 +2635,150 @@ mod tests {
 
             assert!(window_event_message(event).is_none(), "{case}");
         }
+    }
+
+    // The storage of the tests below is only in a temporary directory. Each test
+    // makes the directory before the app, so the app is dropped first and closes
+    // the lock file before the directory is removed.
+
+    /// A storage that holds the lock in `directory`.
+    fn storage_in(directory: &TempDir) -> Arc<LocalStorage> {
+        let data_directory = directory.path().to_path_buf();
+
+        Arc::new(LocalStorage::with_data_directory(data_directory).unwrap())
+    }
+
+    /// Whether nothing holds the lock in `directory`. The try takes the lock and
+    /// gives it back at once.
+    fn lock_is_free(directory: &TempDir) -> bool {
+        LocalStorage::with_data_directory(directory.path().to_path_buf()).is_ok()
+    }
+
+    #[test]
+    fn a_refresh_with_the_lock_ends_read_only_mode() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, list_id) = refreshing_app();
+        app.failed_refreshes = 1;
+        let mut newer = app.lists.clone().unwrap();
+        newer.rename(list_id, "Renamed").unwrap();
+        let result = Ok(LoadOutcome::Loaded(newer));
+
+        let storage = storage_in(&directory);
+        let task = app.update(Message::ListsRefreshed(result, Some(storage)));
+
+        // The startup snapshot.
+        assert_eq!(task.units(), 1);
+        assert_eq!(app.mode, WorkingMode::Normal);
+        assert!(app.local_storage.is_some());
+        assert!(!lock_is_free(&directory));
+        assert_eq!(name_of_list(&app, list_id), Some("Renamed"));
+        assert_eq!(app.selected_list, Some(list_id));
+        assert_eq!(app.failed_refreshes, 0);
+        assert!(!app.refresh_in_progress);
+        assert!(!app.dirty);
+        assert!(app.warnings.current().is_none());
+        assert_eq!(app.update(Message::AutoRefreshDue).units(), 0);
+    }
+
+    #[test]
+    fn leaving_read_only_mode_clears_the_selection_of_a_deleted_list() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, list_id) = refreshing_app();
+        let mut newer = app.lists.clone().unwrap();
+        newer.remove(list_id);
+        let result = Ok(LoadOutcome::Loaded(newer));
+
+        let storage = storage_in(&directory);
+        let _ = app.update(Message::ListsRefreshed(result, Some(storage)));
+
+        assert_eq!(app.mode, WorkingMode::Normal);
+        assert!(app.selected_list.is_none());
+    }
+
+    #[test]
+    fn after_leaving_read_only_mode_the_lists_can_change_and_be_saved() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, ..) = refreshing_app();
+        let result = Ok(LoadOutcome::Loaded(app.lists.clone().unwrap()));
+        let storage = storage_in(&directory);
+        let _ = app.update(Message::ListsRefreshed(result, Some(storage)));
+
+        let _ = app.update(Message::CreateListRequested);
+        assert!(app.list_form.is_some());
+        let _ = app.update(Message::ListNameChanged("New".to_owned()));
+        let _ = app.update(Message::ListFormSubmitted);
+        assert!(app.dirty);
+
+        let _ = app.update(Message::CloseRequested(window::Id::unique()));
+        assert!(app.close_question.is_some());
+        let _ = app.update(Message::ClosingCancelled);
+
+        let task = app.update(Message::SaveRequested);
+        assert_eq!(task.units(), 1);
+        assert!(app.save_in_progress);
+    }
+
+    #[test]
+    fn a_missing_file_with_the_lock_ends_read_only_mode_without_a_snapshot() {
+        let directory = TempDir::new().unwrap();
+        let mut app = App::initial();
+        app.mode = WorkingMode::ReadOnly;
+        app.lists = Some(ListManager::new());
+        app.refresh_in_progress = true;
+        app.failed_refreshes = 1;
+        let result = Ok(LoadOutcome::Missing);
+
+        let storage = storage_in(&directory);
+        let task = app.update(Message::ListsRefreshed(result, Some(storage)));
+
+        assert_eq!(task.units(), 0);
+        assert_eq!(app.mode, WorkingMode::Normal);
+        assert!(app.local_storage.is_some());
+        assert_eq!(app.failed_refreshes, 0);
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn a_failed_takeover_stays_read_only_and_releases_the_lock() {
+        let backup = LoadOutcome::Recovered {
+            manager: ListManager::new(),
+            source: PathBuf::from("presave_lists.json"),
+            kept_corrupt: None,
+            directory_sync: DirectorySync::Done,
+        };
+        let results = [
+            Ok(backup),
+            // A failure here, because there is a list on screen.
+            Ok(LoadOutcome::Missing),
+            Err(Arc::new(StorageError::DataDirectoryNotFound)),
+        ];
+
+        for result in results {
+            let case = format!("{result:?}");
+            let directory = TempDir::new().unwrap();
+            let (mut app, list_id) = refreshing_app();
+
+            let storage = storage_in(&directory);
+            let task = app.update(Message::ListsRefreshed(result, Some(storage)));
+
+            assert_eq!(task.units(), 0, "{case}");
+            assert_eq!(app.mode, WorkingMode::ReadOnly, "{case}");
+            assert!(app.local_storage.is_none(), "{case}");
+            assert!(lock_is_free(&directory), "{case}");
+            assert_eq!(name_of_list(&app, list_id), Some("List"), "{case}");
+            assert_eq!(app.failed_refreshes, 1, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_refresh_without_the_lock_stays_in_read_only_mode() {
+        let (mut app, ..) = refreshing_app();
+        let result = Ok(LoadOutcome::Loaded(app.lists.clone().unwrap()));
+
+        let task = app.update(Message::ListsRefreshed(result, None));
+
+        assert_eq!(task.units(), 0);
+        assert_eq!(app.mode, WorkingMode::ReadOnly);
+        assert!(app.local_storage.is_none());
     }
 }
