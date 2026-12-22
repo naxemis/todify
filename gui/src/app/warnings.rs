@@ -2,6 +2,7 @@
 // AGPL 3.0
 
 use std::collections::VecDeque;
+use std::mem::discriminant;
 use std::path::PathBuf;
 use std::sync::Arc;
 use todify_core::errors::storage_error::StorageError;
@@ -17,6 +18,10 @@ pub(super) enum Warning {
     /// A file was replaced, but the data folder could not be synced, so the
     /// change may not survive a crash. Holds why the sync failed.
     DirectorySyncFailed(Arc<StorageError>),
+    /// The lists could not be read again, so the ones on screen stay. Holds why
+    /// the read failed; `None` when it did not fail, but `lists.json` is gone or
+    /// only a backup loads.
+    ListsRefreshFailed(Option<Arc<StorageError>>),
 }
 
 impl Warning {
@@ -47,6 +52,10 @@ impl Warning {
                  your files."
                     .to_owned(),
             ),
+            Warning::ListsRefreshFailed(_) => (
+                "Could not refresh lists",
+                "The lists on screen may be out of date. Todify will keep trying.".to_owned(),
+            ),
         }
     }
 
@@ -59,6 +68,7 @@ impl Warning {
             Warning::StartupSnapshotFailed(error) | Warning::DirectorySyncFailed(error) => {
                 Some(error_detail(error))
             }
+            Warning::ListsRefreshFailed(cause) => cause.as_deref().map(error_detail),
         }
     }
 }
@@ -76,15 +86,21 @@ pub(super) struct WarningQueue {
 }
 
 impl WarningQueue {
-    /// Adds the warning at the end. A failed directory sync is skipped when
-    /// one is already in the queue, also as the visible toast: every write can
-    /// report it again. The cause of the first one stays.
+    /// Adds the warning at the end. A failed directory sync or refresh is
+    /// skipped when one of its kind is already in the queue, also as the
+    /// visible toast: every write or refresh can report it again. The cause of
+    /// the first one stays.
     pub(super) fn push(&mut self, warning: Warning) {
-        let is_repeated = matches!(warning, Warning::DirectorySyncFailed(_))
+        let can_recur = matches!(
+            warning,
+            Warning::DirectorySyncFailed(_) | Warning::ListsRefreshFailed(_)
+        );
+        // The discriminant tells the variant apart and ignores what it holds.
+        let is_repeated = can_recur
             && self
                 .warnings
                 .iter()
-                .any(|queued| matches!(queued, Warning::DirectorySyncFailed(_)));
+                .any(|queued| discriminant(queued) == discriminant(&warning));
 
         if !is_repeated {
             self.warnings.push_back(warning);
@@ -161,6 +177,11 @@ mod tests {
     /// A failed directory sync with the cause at `path`.
     fn failed_sync(path: &str) -> Warning {
         Warning::DirectorySyncFailed(cause(path))
+    }
+
+    /// A failed refresh with the cause at `path`.
+    fn failed_refresh(path: &str) -> Warning {
+        Warning::ListsRefreshFailed(Some(cause(path)))
     }
 
     /// A queue with a recovery first and a failed startup snapshot second.
@@ -266,6 +287,52 @@ mod tests {
 
         let detail = queue.current().and_then(Warning::detail);
         assert_eq!(detail.as_deref(), Some("first: Access denied"));
+    }
+
+    #[test]
+    fn a_waiting_refresh_warning_is_not_added_again() {
+        let mut queue = two_warnings();
+        queue.push(failed_refresh("first"));
+
+        queue.push(failed_refresh("second"));
+        queue.push(Warning::ListsRefreshFailed(None));
+
+        assert_eq!(queue.warnings.len(), 3);
+    }
+
+    #[test]
+    fn a_closed_refresh_warning_can_be_added_again() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_refresh("lists.json"));
+        queue.dismiss();
+
+        queue.push(failed_refresh("lists.json"));
+
+        assert!(matches!(
+            queue.current(),
+            Some(Warning::ListsRefreshFailed(_))
+        ));
+    }
+
+    #[test]
+    fn warnings_of_different_kinds_do_not_count_as_repeated() {
+        let mut queue = WarningQueue::default();
+
+        queue.push(failed_sync("data"));
+        queue.push(failed_refresh("lists.json"));
+
+        assert_eq!(queue.warnings.len(), 2);
+    }
+
+    #[test]
+    fn a_failed_refresh_tells_its_cause_only_when_there_is_one() {
+        let without_cause = Warning::ListsRefreshFailed(None);
+
+        assert!(without_cause.detail().is_none());
+        assert_eq!(
+            failed_refresh("lists.json").detail().as_deref(),
+            Some("lists.json: Access denied")
+        );
     }
 
     #[test]

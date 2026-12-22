@@ -8,13 +8,18 @@ use iced::{Element, Length, alignment};
 use todify_core::managers::list_manager::ListManager;
 
 use crate::app::Message;
-use crate::screens::sidebar_layout;
+use crate::screens::{read_only_label, sidebar_layout};
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
 
 /// The header and, under it, the hint or the empty state. Naming a list happens
-/// in the list name dialog, not here.
-pub(crate) fn view<'a>(palette: Palette, lists: &'a ListManager) -> Element<'a, Message> {
+/// in the list name dialog, not here. With `read_only` the header shows the
+/// "Read-only" label instead of "New list", and nothing offers an edit.
+pub(crate) fn view<'a>(
+    palette: Palette,
+    lists: &'a ListManager,
+    read_only: bool,
+) -> Element<'a, Message> {
     let has_lists = !lists.get_all().is_empty();
 
     let title = text("Lists")
@@ -26,7 +31,9 @@ pub(crate) fn view<'a>(palette: Palette, lists: &'a ListManager) -> Element<'a, 
         .spacing(style::SCREEN_HEADER_ITEM_GAP)
         .align_y(alignment::Vertical::Center);
 
-    if has_lists {
+    if read_only {
+        header = header.push(read_only_label(palette));
+    } else if has_lists {
         header = header.push(button::view(
             palette,
             Variant::Primary,
@@ -37,9 +44,9 @@ pub(crate) fn view<'a>(palette: Palette, lists: &'a ListManager) -> Element<'a, 
     }
 
     let block = if has_lists {
-        hint(palette, lists)
+        hint(palette, lists, read_only)
     } else {
-        empty_state(palette)
+        empty_state(palette, read_only)
     };
 
     let content = column![header, container(block).center(Length::Fill)]
@@ -50,35 +57,40 @@ pub(crate) fn view<'a>(palette: Palette, lists: &'a ListManager) -> Element<'a, 
     sidebar_layout(palette, lists, None, content)
 }
 
-/// Tells the user to pick a list, with a summary of all lists.
-fn hint<'a>(palette: Palette, lists: &ListManager) -> Element<'a, Message> {
+/// Tells the user to pick a list, with a summary of all lists. Without
+/// `read_only` it also says that a right click on a list opens its options.
+fn hint<'a>(palette: Palette, lists: &ListManager, read_only: bool) -> Element<'a, Message> {
     let hint = text("Select a list in the sidebar to start working").size(style::FONT_SIZE_BODY);
 
-    column![
-        hint,
-        caption(palette, summary(lists)),
-        caption(palette, "Right-click a list for options"),
-    ]
-    .spacing(style::EMPTY_STATE_GAP)
-    .align_x(alignment::Horizontal::Center)
-    .into()
+    let mut content = column![hint, caption(palette, summary(lists))]
+        .spacing(style::EMPTY_STATE_GAP)
+        .align_x(alignment::Horizontal::Center);
+
+    if !read_only {
+        content = content.push(caption(palette, "Right-click a list for options"));
+    }
+
+    content.into()
 }
 
-/// "No lists yet" with a button that creates the first list.
-fn empty_state<'a>(palette: Palette) -> Element<'a, Message> {
-    column![
-        caption(palette, "No lists yet"),
-        button::view(
+/// "No lists yet" and, without `read_only`, a button that creates the first
+/// list.
+fn empty_state<'a>(palette: Palette, read_only: bool) -> Element<'a, Message> {
+    let mut content = column![caption(palette, "No lists yet")]
+        .spacing(style::EMPTY_STATE_GAP)
+        .align_x(alignment::Horizontal::Center);
+
+    if !read_only {
+        content = content.push(button::view(
             palette,
             Variant::Primary,
             "Create your first list",
             false,
-            Message::CreateListRequested
-        ),
-    ]
-    .spacing(style::EMPTY_STATE_GAP)
-    .align_x(alignment::Horizontal::Center)
-    .into()
+            Message::CreateListRequested,
+        ));
+    }
+
+    content.into()
 }
 
 /// Small secondary text, for the summary and the hints.

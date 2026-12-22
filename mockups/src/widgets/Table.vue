@@ -12,7 +12,10 @@
   `card-menu` with `{ columnId, cardId }` of the card that was right-clicked,
   anywhere on the card; the browser menu does not open. The widget creates,
   opens and selects nothing itself; the parent decides what a click means.
-  Read-only does not hide the add buttons yet; decided with the working mode.
+  Also receives `readOnly` (Boolean, default false; true when the app runs in
+  read-only mode). It hides "Add card" in every column and "Add column"
+  together with its box. The widget still emits the menu and drag events; the
+  parent opens no menu and starts no drag in read-only mode.
   Also receives `drag` (a `Drag`, see the typedefs below; default null, nothing
   is dragged). During a drag the board shows the order it will have after the
   release: the dragged column or card itself stands at its destination, dimmed
@@ -40,10 +43,10 @@
   column without cards shows only its name and "Add card"; long column and
   card names wrap, also inside a word, instead of widening the column; a right
   click on "Add column", "Add card" or the empty background of a column emits
-  nothing. A `drag` whose ids match no column or card changes nothing, neither
-  the order nor the colors; a card dragged into a column without cards stands
-  alone above "Add card"; dragging does not depend on read-only (decided with
-  the working mode).
+  nothing. In read-only mode a list without columns shows an empty board, and a
+  column without cards shows only its name. A `drag` whose ids match no column
+  or card changes nothing, neither the order nor the colors; a card dragged into
+  a column without cards stands alone above "Add card".
   Counterpart in the GUI: gui/src/widgets/table.rs.
 -->
 
@@ -76,6 +79,8 @@ import Button from './Button.vue';
 const props = defineProps({
   /** @type {import('vue').PropType<import('../fixtures/model.js').List>} */
   list: { type: Object, required: true },
+  /** True when the app runs in read-only mode: hides the add buttons. */
+  readOnly: { type: Boolean, default: false },
   /** @type {import('vue').PropType<Drag | null>} */
   drag: { type: Object, default: null },
 });
@@ -197,9 +202,9 @@ function cardKey(column, card) {
           <div v-if="card.description !== ''" class="card-description">{{ card.description }}</div>
         </div>
       </div>
-      <Button class="add" variant="secondary" fill @click="emit('add-card', column.id)">Add card</Button>
+      <Button v-if="!readOnly" class="add" variant="secondary" fill @click="emit('add-card', column.id)">Add card</Button>
     </div>
-    <div class="column">
+    <div v-if="!readOnly" class="column">
       <Button class="add" variant="secondary" fill @click="emit('add-column')">Add column</Button>
     </div>
   </div>

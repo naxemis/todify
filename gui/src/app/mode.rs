@@ -1,0 +1,161 @@
+// Copyright (c) 2026 naxemis
+// AGPL 3.0
+
+use super::Message;
+
+/// What the window may do with the lists. Read-only mode ends when a refresh of
+/// the lists gets the lock and can take them over; the window never goes back to
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WorkingMode {
+    /// The lists can change and are saved.
+    Normal,
+    /// Another instance held the lock and this window does not hold it yet: the
+    /// lists can only be looked at, so the user may change nothing in memory and
+    /// nothing may be written to the lists files.
+    ReadOnly,
+}
+
+impl WorkingMode {
+    /// Whether the mode lets `message` through to the update of the app.
+    pub(super) fn allows(self, message: &Message) -> bool {
+        match self {
+            WorkingMode::Normal => true,
+            WorkingMode::ReadOnly => allowed_in_read_only(message),
+        }
+    }
+}
+
+/// Whether `message` can do no harm in read-only mode. Every variant is listed,
+/// so a new one does not compile without a decision.
+// `feat/gui-settings` decides whether read-only mode may save preferences.
+fn allowed_in_read_only(message: &Message) -> bool {
+    match message {
+        // They change the lists or open a way to change them;
+        // `WorkAnywayRequested` replaces them with empty ones.
+        Message::ListMenuOpened(_)
+        | Message::ColumnMenuOpened(..)
+        | Message::CardMenuOpened(..)
+        | Message::CreateListRequested
+        | Message::CreateColumnRequested(_)
+        | Message::CreateCardRequested(..)
+        | Message::RenameListRequested(_)
+        | Message::RenameColumnRequested(..)
+        | Message::EditCardRequested(..)
+        | Message::DeleteListRequested(_)
+        | Message::DeleteColumnRequested(..)
+        | Message::DeleteCardRequested(..)
+        | Message::ListNameChanged(_)
+        | Message::ColumnNameChanged(_)
+        | Message::CardNameChanged(_)
+        | Message::CardDescriptionEdited(_)
+        | Message::ListFormSubmitted
+        | Message::ColumnFormSubmitted
+        | Message::CardFormSubmitted
+        | Message::PendingActionConfirmed
+        | Message::ColumnDragStarted(..)
+        | Message::CardDragStarted(..)
+        | Message::WorkAnywayRequested => false,
+        // `SaveRequested` passes too: the save itself checks the mode, so that
+        // every way to a save is stopped in one place.
+        Message::ListsLoaded(_)
+        | Message::StartupSnapshotSaved(_)
+        | Message::RefreshRequested
+        | Message::AutoRefreshDue
+        | Message::ListsRefreshed(..)
+        | Message::SaveRequested
+        | Message::ListsSaved(_)
+        | Message::CloseRequested(_)
+        | Message::ClosingCancelled
+        | Message::ChangesDiscarded
+        | Message::SaveAndCloseRequested
+        | Message::ErrorDismissed
+        | Message::ErrorRetryRequested
+        | Message::ReadOnlyRequested
+        | Message::ErrorDetailsToggled
+        | Message::QuitRequested
+        | Message::HomeOpened
+        | Message::SettingsOpened
+        | Message::ListSelected(_)
+        | Message::CursorMoved(_)
+        | Message::ContextMenuClosed
+        | Message::ListFormCancelled
+        | Message::ColumnFormCancelled
+        | Message::CardFormCancelled
+        | Message::PendingActionCancelled
+        | Message::DropPlaceHovered(..)
+        | Message::DropPlaceLeft
+        | Message::DragReleased
+        | Message::ToastDismissed
+        | Message::ToastDetailsToggled
+        | Message::ToastExpired(_) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::widget::text_editor;
+    use todify_core::helpers::load_outcome::LoadOutcome;
+
+    /// Every message that read-only mode stops.
+    fn blocked_messages() -> Vec<Message> {
+        vec![
+            Message::ListMenuOpened(1),
+            Message::ColumnMenuOpened(1, 1),
+            Message::CardMenuOpened(1, 1, 1),
+            Message::CreateListRequested,
+            Message::CreateColumnRequested(1),
+            Message::CreateCardRequested(1, 1),
+            Message::RenameListRequested(1),
+            Message::RenameColumnRequested(1, 1),
+            Message::EditCardRequested(1, 1, 1),
+            Message::DeleteListRequested(1),
+            Message::DeleteColumnRequested(1, 1),
+            Message::DeleteCardRequested(1, 1, 1),
+            Message::ListNameChanged("Name".to_owned()),
+            Message::ColumnNameChanged("Name".to_owned()),
+            Message::CardNameChanged("Name".to_owned()),
+            Message::CardDescriptionEdited(text_editor::Action::SelectAll),
+            Message::ListFormSubmitted,
+            Message::ColumnFormSubmitted,
+            Message::CardFormSubmitted,
+            Message::PendingActionConfirmed,
+            Message::ColumnDragStarted(1, 1),
+            Message::CardDragStarted(1, 1, 1),
+            Message::WorkAnywayRequested,
+        ]
+    }
+
+    #[test]
+    fn read_only_blocks_what_can_change_the_lists() {
+        for message in blocked_messages() {
+            assert!(!WorkingMode::ReadOnly.allows(&message), "{message:?}");
+        }
+    }
+
+    #[test]
+    fn normal_mode_allows_what_read_only_blocks() {
+        for message in blocked_messages() {
+            assert!(WorkingMode::Normal.allows(&message), "{message:?}");
+        }
+    }
+
+    #[test]
+    fn read_only_allows_looking_around_and_leaving() {
+        let messages = [
+            Message::ListSelected(1),
+            Message::HomeOpened,
+            Message::RefreshRequested,
+            Message::AutoRefreshDue,
+            Message::ListsRefreshed(Ok(LoadOutcome::Missing), None),
+            Message::SaveRequested,
+            Message::ErrorRetryRequested,
+            Message::QuitRequested,
+        ];
+
+        for message in messages {
+            assert!(WorkingMode::ReadOnly.allows(&message), "{message:?}");
+        }
+    }
+}

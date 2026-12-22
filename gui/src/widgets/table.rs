@@ -10,6 +10,10 @@
 //! [`Message::CardDragStarted`]. During a drag it also emits
 //! [`Message::DropPlaceHovered`] and [`Message::DropPlaceLeft`].
 //!
+//! In read-only mode the board has neither add button, nor the box of
+//! "Add column". The widget still emits the menu and drag messages; the app
+//! stops them.
+//!
 //! During a drag the board shows the order it will have after the release: the
 //! dragged column or card itself stands at its destination, dimmed by colors
 //! only.
@@ -24,7 +28,7 @@ use iced::widget::{
     text::Wrapping,
 };
 use iced::{Element, Length, Padding};
-use std::{iter, ptr};
+use std::ptr;
 use todify_core::models::card::Card;
 use todify_core::models::column::Column;
 use todify_core::models::list::List;
@@ -51,14 +55,16 @@ struct DraggedCard<'a> {
     destination: Option<(u8, u16)>,
 }
 
-/// The columns of the list, in the order of the preview, then the "Add column"
-/// box. The board scrolls horizontally, the cards of each column vertically.
-/// The drop zones report the cursor only while `drag` is something. The order
-/// and the colors change only when what `drag` names is in `list`.
+/// The columns of the list, in the order of the preview, then, without
+/// `read_only`, the "Add column" box. The board scrolls horizontally, the cards
+/// of each column vertically. The drop zones report the cursor only while `drag`
+/// is something. The order and the colors change only when what `drag` names is
+/// in `list`.
 pub(crate) fn view<'a>(
     palette: Palette,
     list: &'a List,
     drag: Option<&Drag>,
+    read_only: bool,
 ) -> Element<'a, Message> {
     let list_id = list.get_id();
     let dragging = drag.is_some();
@@ -87,11 +93,16 @@ pub(crate) fn view<'a>(
         .and_then(|last| u8::try_from(last).ok())
         .filter(|_| dragging)
         .map(|last| Message::DropPlaceHovered(last, None));
-    let add_column = drop_zone(mouse_area(add_column_box(palette, list_id)), on_add_column);
 
-    // The place of "Add column" on the board is after all the columns.
+    // The place of "Add column" on the board is after all the columns. Read-only
+    // mode has no such box.
     let add_column_place = all_columns.len();
-    let board_width = box_x(add_column_place) + style::BOARD_COLUMN_WIDTH;
+    let add_column: Option<Element<'a, Message>> = (!read_only).then(|| {
+        let add_column = drop_zone(mouse_area(add_column_box(palette, list_id)), on_add_column);
+
+        pin(add_column).x(box_x(add_column_place)).into()
+    });
+    let board_width = boxes_width(add_column_place + usize::from(add_column.is_some()));
 
     // The layers go by column ID, not by place, so that every column keeps the
     // state of its widgets when it moves.
@@ -100,13 +111,12 @@ pub(crate) fn view<'a>(
 
     let columns = placed_columns.into_iter().map(|(index, column)| {
         let place = u8::try_from(index).ok().filter(|_| dragging);
-        let content = board_column(palette, list_id, column, place, preview);
+        let content = board_column(palette, list_id, column, place, preview, read_only);
 
         pin(content).x(box_x(index)).into()
     });
-    let add_column = pin(add_column).x(box_x(add_column_place)).into();
 
-    let board = stack(columns.chain(iter::once(add_column)))
+    let board = stack(columns.chain(add_column))
         .width(board_width)
         .height(Length::Fill);
     let board = container(board).padding(style::WINDOW_PADDING);
@@ -134,6 +144,13 @@ pub(crate) fn view<'a>(
 /// have the same width.
 fn box_x(place: usize) -> f32 {
     place as f32 * (style::BOARD_COLUMN_WIDTH + style::BOARD_COLUMN_GAP)
+}
+
+/// The width of `count` boxes side by side, with a gap only between two of them.
+fn boxes_width(count: usize) -> f32 {
+    count
+        .checked_sub(1)
+        .map_or(0.0, |last| box_x(last) + style::BOARD_COLUMN_WIDTH)
 }
 
 /// `drag` when what it names is in `list`: the dragged column, or the dragged
@@ -247,16 +264,17 @@ fn drop_zone<'a>(
     }
 }
 
-/// One column: its name, its cards and the "Add card" button. A right click on
-/// the name opens the menu of the column, a left press starts its drag. `place`
-/// is the place of the column on the board, given only during a drag; without it
-/// the drop zones report nothing.
+/// One column: its name, its cards and, without `read_only`, the "Add card"
+/// button. A right click on the name opens the menu of the column, a left press
+/// starts its drag. `place` is the place of the column on the board, given only
+/// during a drag; without it the drop zones report nothing.
 fn board_column<'a>(
     palette: Palette,
     list_id: u16,
     column_data: &'a Column,
     place: Option<u8>,
     preview: Preview<'a>,
+    read_only: bool,
 ) -> Element<'a, Message> {
     let column_id = column_data.get_id();
     let dimmed = preview.dragged_column == Some(column_id);
@@ -322,6 +340,11 @@ fn board_column<'a>(
                 .height(Length::Shrink)
                 .style(move |_theme, status| style::scrollable::standard(palette, status)),
         );
+    }
+
+    // Without a button there is no room to keep free below the cards.
+    if read_only {
+        return column_box(palette, content.into(), dimmed);
     }
 
     let variant = if dimmed {
@@ -441,4 +464,27 @@ fn card_view<'a>(
         .on_right_press(Message::CardMenuOpened(list_id, column_id, card.get_id()));
 
     drop_zone(tile, on_enter).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_board_without_boxes_has_no_width() {
+        assert_eq!(boxes_width(0), 0.0);
+    }
+
+    #[test]
+    fn one_box_is_as_wide_as_a_column() {
+        assert_eq!(boxes_width(1), style::BOARD_COLUMN_WIDTH);
+    }
+
+    #[test]
+    fn gaps_are_only_between_boxes() {
+        assert_eq!(
+            boxes_width(3),
+            3.0 * style::BOARD_COLUMN_WIDTH + 2.0 * style::BOARD_COLUMN_GAP
+        );
+    }
 }

@@ -310,21 +310,7 @@ function renameList(name) {
   return listNameOverlay({ mode: 'rename', name });
 }
 
-// The target for feat/read-only-mode (overlays/error). Until then,
-// loadErrorWorkAnyway and loadErrorMvp apply.
-const loadError = errorOverlay({
-  title: 'Could not load lists',
-  message:
-    'The lists file is damaged or cannot be read. Retry, open the lists read-only, or work anyway and overwrite the file on the next save.',
-  detail: `${DATA_PATH}: expected value at line 1 column 1`,
-  buttons: [
-    { id: 'read_only', label: 'Read-only', variant: 'secondary' },
-    { id: 'retry', label: 'Retry', variant: 'primary' },
-    { id: 'work_anyway', label: 'Work anyway', variant: 'danger' },
-  ],
-});
-
-// The buttons of the errors that stop the start of the application.
+// The buttons shared by the load errors and the data folder error.
 const STARTUP_ERROR_BUTTONS = [
   { id: 'quit', label: 'Quit', variant: 'secondary' },
   { id: 'retry', label: 'Retry', variant: 'primary' },
@@ -364,12 +350,16 @@ const dataFolderError = errorOverlay({
   buttons: STARTUP_ERROR_BUTTONS,
 });
 
-// feat/read-only-mode will add a read-only button here.
 const lockError = errorOverlay({
   title: 'Todify is already running',
-  message: 'Another Todify window is using your lists. Close it and retry, or quit.',
+  message:
+    'Another Todify window is using your lists. Close it and retry, open the lists read-only, or quit.',
   detail: `${DATA_DIR}todify.lock: locked by another instance`,
-  buttons: STARTUP_ERROR_BUTTONS,
+  buttons: [
+    { id: 'quit', label: 'Quit', variant: 'secondary' },
+    { id: 'read_only', label: 'Read-only', variant: 'secondary' },
+    { id: 'retry', label: 'Retry', variant: 'primary' },
+  ],
 });
 
 const SAVE_ERROR_MESSAGE =
@@ -573,7 +563,6 @@ function settingsScene(id, label, { themeMenuOpen = false, dataPath = DATA_PATH,
 const records = [
   welcomeScene('welcome', 'Welcome', false),
   welcomeScene('welcome-loading', 'Welcome · loading', true),
-  welcomeScene('welcome-load-error', 'Welcome · load error', true, loadError),
   welcomeScene(
     'welcome-load-error-work-anyway',
     'Welcome · load error, work anyway',
@@ -592,6 +581,7 @@ const records = [
   homeScene('home', 'Home', typicalLists),
   homeScene('home-no-lists', 'Home · no lists', noLists),
   homeScene('home-read-only', 'Home · read-only', typicalLists, { readOnly: true }),
+  homeScene('home-no-lists-read-only', 'Home · no lists, read-only', noLists, { readOnly: true }),
   homeScene('home-create', 'Home · new list', typicalLists, { overlay: createList() }),
   homeScene('home-empty-create', 'Home · no lists, new list', noLists, {
     overlay: createList(),
@@ -604,6 +594,7 @@ const records = [
   listScene('list-many-cards', 'List · many cards', manyCards),
   listScene('list-many-lists', 'List · many lists', manyLists),
   listScene('list-read-only', 'List · read-only', typicalLists, { readOnly: true }),
+  listScene('list-empty-read-only', 'List · empty, read-only', emptyList, { readOnly: true }),
   listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
   listScene('list-column-menu', 'List · column menu', typicalLists, { overlay: columnMenu }),
   listScene('list-card-menu', 'List · card menu', typicalLists, { overlay: cardMenu }),
