@@ -2,13 +2,6 @@
 // AGPL 3.0
 
 // MVP fixes:
-// Branch: fix/core-corrupt-lists
-// todo(core/local_storage/load): Before a recovery replaces a corrupt lists.json, keep the corrupt file as a timestamped copy.
-// todo(core/local_storage/load): If that copy fails, return the error and leave lists.json unchanged.
-// todo(core/local_storage/tests): Test that a recovery keeps the corrupt file, and makes no copy when lists.json is missing.
-// todo(core/storage_error): Add the file path to the Deserialization error.
-// todo(app/errors): Show that path in the detail of the load error.
-
 // Branch: fix/gui-settings-button
 // todo(widgets/sidebar): Hide the settings button until the Settings screen has content.
 
@@ -17,6 +10,7 @@
 // todo(overlays/toast): Show warnings as a toast that dismisses itself.
 // todo(app): Show one warning at a time; the next one appears after the current toast closes.
 // todo(core/local_storage/sync): Report a failed application directory sync as a warning instead of ignoring it.
+// todo(core/load_outcome): Return the path of the kept corrupt file with a recovery, so the toast can show it.
 
 // Branch: feat/work-anyway
 // todo(core/local_storage/save): Before "work anyway" overwrites a lists.json that failed to load, keep it as a timestamped copy.
