@@ -53,6 +53,9 @@
 // todo(app/errors): Keep a gui/locales/*.json catalog embedded with include_str!, and map StorageError to a key in one function.
 // todo(app/errors): Core holds no user-facing text; error variants keep data, not formatted strings.
 
+// Branch: chore/release-1.0.0 (last, before rc/1.0.0/rc-1)
+// todo(core, gui): Set the version to 1.0.0 in core/Cargo.toml and gui/Cargo.toml.
+
 use crate::app::App;
 
 mod app;
