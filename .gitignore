@@ -6,6 +6,3 @@
 
 # Rust
 target/
-
-# Local scripts
-.scripts/

@@ -98,13 +98,13 @@ Before opening a pull request, make sure that formatting, tests and Clippy check
 To test it locally, run:
 
 ```bash
-bash ./.github/scripts/check.sh
+bash ./.scripts/check.rust.sh
 ```
 
 To automatically format the code and apply available Clippy fixes, run:
 
 ```bash
-bash ./.github/scripts/fix.sh
+bash ./.scripts/fix.rust.sh
 ```
 
 ## Contributing
