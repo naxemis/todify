@@ -2,12 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/gui-toast
-// todo(overlays/toast): Show warnings as a toast that dismisses itself.
-// todo(app): Show one warning at a time; the next one appears after the current toast closes.
-// todo(core/local_storage/sync): Report a failed application directory sync as a warning instead of ignoring it.
-// todo(core/load_outcome): Return the path of the kept corrupt file with a recovery, so the toast can show it.
-
 // Branch: feat/gui-more-details (mockups first)
 // todo(overlays/error): Hide the technical detail of an error in a "More details" section, collapsed by default, that the user can expand.
 // todo(app): Keep whether that section is expanded; a new error starts collapsed.
