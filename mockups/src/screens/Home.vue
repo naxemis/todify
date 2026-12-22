@@ -4,7 +4,7 @@
   that tells the user to pick a list in the sidebar, with a summary of all
   lists under it (for example "4 lists · 9 columns · 11 cards"). The lists themselves are
   only in the sidebar. While there are lists, a second line under the summary
-  says "Right-click a list for options".
+  says "Right-click a list for options" (not in read-only mode).
   Receives `lists` (all lists, in display order) and `readOnly` (Boolean,
   default false; true when the app runs in read-only mode). Holds no state of
   its own.
@@ -19,7 +19,8 @@
   Edge cases: no lists hides "New list" from the header and shows the empty
   state "No lists yet" with a "Create your first list" button instead of the
   hint. In read-only mode the header shows a "Read-only" label instead of
-  "New list", and the empty state has no button. One list, column or card uses the singular ("1 list",
+  "New list" (also with no lists), the empty state has no button, and there is
+  no right-click line. One list, column or card uses the singular ("1 list",
   "1 column", "1 card"), and zero is plural ("0 columns").
   Counterpart in the GUI: gui/src/screens/home.rs.
 -->
@@ -31,7 +32,7 @@ import SidebarLayout from './SidebarLayout.vue';
 defineProps({
   /** @type {import('vue').PropType<import('../fixtures/model.js').List[]>} */
   lists: { type: Array, required: true },
-  /** True when the app runs in read-only mode: no list creation. */
+  /** True when the app runs in read-only mode: no list creation and no right-click hint. */
   readOnly: { type: Boolean, default: false },
 });
 
@@ -83,7 +84,7 @@ function summary(lists) {
       <div v-if="lists.length > 0" class="empty">
         <span class="hint">Select a list in the sidebar to start working</span>
         <span class="empty-text">{{ summary(lists) }}</span>
-        <span class="empty-text">Right-click a list for options</span>
+        <span v-if="!readOnly" class="empty-text">Right-click a list for options</span>
       </div>
       <div v-else class="empty">
         <span class="empty-text">No lists yet</span>
