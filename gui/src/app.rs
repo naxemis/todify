@@ -50,6 +50,8 @@ pub enum Message {
     ErrorDismissed,
     /// The user asked to repeat what failed, from the error dialog.
     ErrorRetryRequested,
+    /// The user clicked "More details" or "Hide details" in the error dialog.
+    ErrorDetailsToggled,
     /// The user chose to quit, from the dialog of an error that stops the
     /// start.
     QuitRequested,
@@ -161,6 +163,25 @@ enum Error {
     ListsLoadFailed(Arc<StorageError>),
     /// The lists could not be saved; the changes are only in memory.
     ListsSaveFailed(Arc<StorageError>),
+}
+
+/// The state of the open error dialog.
+struct OpenError {
+    /// What failed.
+    error: Error,
+    /// Whether the dialog shows the technical detail.
+    details_expanded: bool,
+}
+
+impl OpenError {
+    /// The dialog for `error` with its detail hidden, so a new error never
+    /// starts expanded.
+    fn new(error: Error) -> Self {
+        Self {
+            error,
+            details_expanded: false,
+        }
+    }
 }
 
 /// What the list name dialog does when it is submitted.
@@ -312,7 +333,8 @@ pub struct App {
     close_question: Option<CloseQuestion>,
     /// The warnings for the toast, the visible one first.
     warnings: WarningQueue,
-    current_error: Option<Error>,
+    /// The error dialog, when it is open.
+    current_error: Option<OpenError>,
     /// The ID of the list shown on the List screen. It lives here, not in
     /// `Screen::List`, so it survives going to another screen and back.
     selected_list: Option<u16>,
@@ -393,7 +415,7 @@ impl App {
             },
             Message::ListsLoaded(Err(error)) => {
                 let from_arc = Error::ListsLoadFailed(error);
-                let to_option = Some(from_arc);
+                let to_option = Some(OpenError::new(from_arc));
 
                 self.current_error = to_option;
 
@@ -412,7 +434,13 @@ impl App {
                 self.save_in_progress = false;
                 self.warn_on_failed_sync(directory_sync);
 
-                if matches!(self.current_error, Some(Error::ListsSaveFailed(_))) {
+                if matches!(
+                    self.current_error,
+                    Some(OpenError {
+                        error: Error::ListsSaveFailed(_),
+                        ..
+                    })
+                ) {
                     self.current_error = None;
                 }
 
@@ -451,7 +479,7 @@ impl App {
                     self.current_error = None;
                 } else {
                     // No automatic retry: a lasting failure would loop forever.
-                    self.current_error = Some(Error::ListsSaveFailed(error));
+                    self.current_error = Some(OpenError::new(Error::ListsSaveFailed(error)));
                 }
 
                 Task::none()
@@ -506,13 +534,21 @@ impl App {
             }
             // `take` closes the dialog at once, so a second click finds nothing
             // to repeat; a new failure opens it again.
-            Message::ErrorRetryRequested => match self.current_error.take() {
-                Some(Error::ListsSaveFailed(_)) => self.save_lists_task(),
-                Some(Error::DataFolderUnavailable(_) | Error::ListsLoadFailed(_)) => {
-                    self.load_lists_task()
+            Message::ErrorRetryRequested => {
+                match self.current_error.take().map(|open| open.error) {
+                    Some(Error::ListsSaveFailed(_)) => self.save_lists_task(),
+                    Some(Error::DataFolderUnavailable(_) | Error::ListsLoadFailed(_)) => {
+                        self.load_lists_task()
+                    }
+                    None => Task::none(),
                 }
-                None => Task::none(),
-            },
+            }
+            Message::ErrorDetailsToggled => {
+                if let Some(open_error) = &mut self.current_error {
+                    open_error.details_expanded = !open_error.details_expanded;
+                }
+                Task::none()
+            }
             // Only the errors that stop the start send it. The lists are not
             // loaded then, so there are no unsaved changes to ask about.
             Message::QuitRequested => iced::exit(),
@@ -906,7 +942,10 @@ impl App {
     fn error_layer(&self) -> Option<Element<'_, Message>> {
         let palette = self.theme.palette();
 
-        match self.current_error.as_ref()? {
+        let open_error = self.current_error.as_ref()?;
+        let expanded = open_error.details_expanded;
+
+        match &open_error.error {
             // Full Release (core/local_storage/lock): a lock held by another
             // instance needs its own title and message.
             Error::DataFolderUnavailable(storage_error) => Some(error::view(
@@ -914,6 +953,8 @@ impl App {
                 "Could not open the data folder",
                 "Todify cannot open or create the folder for its files. Retry, or quit.",
                 Some(error_detail(storage_error)),
+                expanded,
+                Message::ErrorDetailsToggled,
                 startup_error_buttons(),
             )),
             Error::ListsSaveFailed(storage_error) => Some(error::view(
@@ -922,6 +963,8 @@ impl App {
                 "Your changes are still here. Retry now, or dismiss and keep working; \
                  the next save will try again.",
                 Some(error_detail(storage_error)),
+                expanded,
+                Message::ErrorDetailsToggled,
                 [
                     ("Dismiss", Variant::Secondary, Message::ErrorDismissed),
                     ("Retry", Variant::Primary, Message::ErrorRetryRequested),
@@ -933,6 +976,8 @@ impl App {
                 "The lists file is damaged or cannot be read. Retry, or quit and leave the \
                  file unchanged.",
                 Some(error_detail(storage_error)),
+                expanded,
+                Message::ErrorDetailsToggled,
                 // Full Release (overlays/error): read-only and work-anyway
                 // buttons replace "Quit".
                 startup_error_buttons(),
@@ -1345,7 +1390,9 @@ impl App {
                     storage
                 }
                 Err(error) => {
-                    self.current_error = Some(Error::DataFolderUnavailable(Arc::new(error)));
+                    self.current_error = Some(OpenError::new(Error::DataFolderUnavailable(
+                        Arc::new(error),
+                    )));
                     return Task::none();
                 }
             },
@@ -1474,8 +1521,8 @@ fn startup_error_buttons() -> [(&'static str, Variant, Message); 2] {
     ]
 }
 
-/// The technical detail of `error`, shown under the message of the error
-/// dialog.
+/// The technical detail of `error`, which the error dialog hides behind "More
+/// details".
 // Full Release (app/errors): these texts move to the message catalog.
 fn error_detail(error: &StorageError) -> String {
     match error {
@@ -1594,6 +1641,13 @@ mod tests {
 
             assert!(message.is_none(), "{letter} {modifiers:?} {repeat}");
         }
+    }
+
+    #[test]
+    fn a_new_error_starts_with_hidden_details() {
+        let error = Error::DataFolderUnavailable(Arc::new(StorageError::DataDirectoryNotFound));
+
+        assert!(!OpenError::new(error).details_expanded);
     }
 
     #[test]
