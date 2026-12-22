@@ -2921,6 +2921,7 @@ name = "todify-gui"
 version = "0.1.0"
 dependencies = [
  "iced",
+ "serde_json",
  "todify-core",
 ]
 

@@ -1423,8 +1423,9 @@ fn startup_error_buttons() -> [(&'static str, Variant, Message); 2] {
 fn error_detail(error: &StorageError) -> String {
     match error {
         StorageError::Io { path, source } => format!("{}: {source}", path.display()),
-        StorageError::Serialization { source } | StorageError::Deserialization { source } => {
-            source.to_string()
+        StorageError::Serialization { source } => source.to_string(),
+        StorageError::Deserialization { path, source } => {
+            format!("{}: {source}", path.display())
         }
         StorageError::DataDirectoryNotFound => {
             "The system data folder could not be found.".to_owned()
@@ -1545,6 +1546,18 @@ mod tests {
         };
 
         assert_eq!(error_detail(&error), "lists.json: Permission denied");
+    }
+
+    #[test]
+    fn deserialization_error_detail_has_the_path_and_the_parser_message() {
+        let source = serde_json::from_str::<serde_json::Value>("Invalid JSON").unwrap_err();
+        let expected = format!("lists.json: {source}");
+        let error = StorageError::Deserialization {
+            path: PathBuf::from("lists.json"),
+            source,
+        };
+
+        assert_eq!(error_detail(&error), expected);
     }
 
     #[test]

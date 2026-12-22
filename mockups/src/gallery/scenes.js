@@ -329,12 +329,11 @@ const STARTUP_ERROR_BUTTONS = [
   { id: 'retry', label: 'Retry', variant: 'primary' },
 ];
 
-// No path in the detail: the error from core does not carry it.
 const loadErrorMvp = errorOverlay({
   title: 'Could not load lists',
   message:
     'The lists file is damaged or cannot be read. Retry, or quit and leave the file unchanged.',
-  detail: 'expected value at line 1 column 1',
+  detail: `${DATA_PATH}: expected value at line 1 column 1`,
   buttons: STARTUP_ERROR_BUTTONS,
 });
 

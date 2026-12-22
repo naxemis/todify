@@ -303,16 +303,23 @@ impl LocalStorage {
     /// match the list format, or [`StorageError::UnsupportedFormatVersion`] if the version
     /// differs from [`Self::FORMAT_VERSION`]. `path` is used only for the error.
     fn parse_lists_bytes(path: &Path, data: &[u8]) -> Result<ListManager, StorageError> {
-        let mut document: serde_json::Value = serde_json::from_slice(data)
-            .map_err(|source| StorageError::Deserialization { source })?;
+        let mut document: serde_json::Value =
+            serde_json::from_slice(data).map_err(|source| StorageError::Deserialization {
+                path: path.to_path_buf(),
+                source,
+            })?;
 
         let format_version = document
             .as_object_mut()
             .and_then(|map| map.remove("format_version"));
         let format_version = match format_version {
             None => 1,
-            Some(value) => serde_json::from_value::<u64>(value)
-                .map_err(|source| StorageError::Deserialization { source })?,
+            Some(value) => serde_json::from_value::<u64>(value).map_err(|source| {
+                StorageError::Deserialization {
+                    path: path.to_path_buf(),
+                    source,
+                }
+            })?,
         };
 
         if format_version != u64::from(Self::FORMAT_VERSION) {
@@ -322,8 +329,12 @@ impl LocalStorage {
             });
         };
 
-        let manager = serde_json::from_value::<ListManager>(document)
-            .map_err(|source| StorageError::Deserialization { source })?;
+        let manager = serde_json::from_value::<ListManager>(document).map_err(|source| {
+            StorageError::Deserialization {
+                path: path.to_path_buf(),
+                source,
+            }
+        })?;
 
         Ok(manager)
     }
@@ -510,7 +521,8 @@ mod tests {
             .to_string();
 
         match storage.load_lists() {
-            Err(StorageError::Deserialization { source }) => {
+            Err(StorageError::Deserialization { path, source }) => {
+                assert_eq!(path, storage.lists_path);
                 assert_eq!(source.to_string(), expected);
             }
             other => panic!("Expected Deserialization error, got {other:?}"),
