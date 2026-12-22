@@ -49,6 +49,8 @@ pub enum Message {
     /// The user went to Home; this clears the selected list.
     HomeOpened,
     /// The user opened Settings.
+    // Nothing sends it until the sidebar button from `feat/gui-settings`.
+    #[expect(dead_code)]
     SettingsOpened,
     /// The user clicked a list in the sidebar; holds its ID.
     ListSelected(u16),
