@@ -1588,7 +1588,7 @@ fn can_work_anyway(error: &StorageError) -> bool {
         // Not `Io`: the file may be fine and only unreadable for now. A later
         // save would then take it as good, and after two saves of the empty
         // lists it would be gone from `lists.json` and from the presave copy.
-        // The other two do not come from a load.
+        // The other two do not mean that the file is damaged.
         StorageError::Io { .. }
         | StorageError::Serialization { .. }
         | StorageError::DataDirectoryNotFound => false,
