@@ -8,7 +8,7 @@ use crate::managers::list_manager::ListManager;
 use chrono::Local;
 use dirs::data_dir;
 use serde::Serialize;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -37,6 +37,11 @@ struct ListsFile<'manager> {
 /// - `lists.corrupt-<date>.json` holds a copy of a `lists.json` that could not be parsed
 ///   or has an unsupported format version, made before recovery or a save overwrites it.
 ///   The date is the local time of the copy.
+/// - `todify.lock` is an empty file. An exclusive lock on it is held as long as the
+///   storage exists, so only one instance at a time can use the directory. It is never
+///   deleted: on Unix, deleting it would let two instances lock two different files with
+///   the same name. The lock is not on `lists.json`, because a save replaces that file by
+///   renaming another one over it.
 ///
 /// Each write goes to a temporary file first and then replaces the target, so an
 /// interrupted write does not leave a partially written file behind.
@@ -53,6 +58,8 @@ pub struct LocalStorage {
     startup_lists_path: PathBuf,
     temp_startup_lists_path: PathBuf,
     temp_corrupt_lists_path: PathBuf,
+    /// The locked `todify.lock`. It must stay open, because closing it releases the lock.
+    _lock_file: File,
 }
 
 impl LocalStorage {
@@ -61,10 +68,13 @@ impl LocalStorage {
 
     /// Creates storage in the platform data directory.
     ///
-    /// Creates the `todify` directory if it does not exist.
+    /// Creates the `todify` directory if it does not exist and locks `todify.lock` in it
+    /// without waiting.
     ///
     /// Returns [`StorageError::DataDirectoryNotFound`] if the data directory cannot be
-    /// determined, or [`StorageError::Io`] if the application directory cannot be created.
+    /// determined, [`StorageError::LockedByAnotherInstance`] if another instance holds the
+    /// lock, or [`StorageError::Io`] if the application directory cannot be created or
+    /// `todify.lock` cannot be opened or locked.
     pub fn new() -> Result<Self, StorageError> {
         let data_directory = data_dir().ok_or(StorageError::DataDirectoryNotFound)?;
         Self::with_data_directory(data_directory)
@@ -195,10 +205,46 @@ impl LocalStorage {
         }
     }
 
+    /// Opens the lock file at `path`, creating it if needed, and locks it exclusively.
+    /// The lock is held until the returned file is closed.
+    ///
+    /// Does not wait for the lock, because the caller may be on the GUI thread. The
+    /// content of the file is not changed.
+    ///
+    /// Returns [`StorageError::LockedByAnotherInstance`] if the file is already locked, or
+    /// [`StorageError::Io`] if it cannot be opened or locked, for example on a file system
+    /// without lock support. Both hold `path`.
+    fn lock_file(path: &Path) -> Result<File, StorageError> {
+        let file = File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|source| StorageError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
+
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(TryLockError::WouldBlock) => Err(StorageError::LockedByAnotherInstance {
+                path: path.to_path_buf(),
+            }),
+            Err(TryLockError::Error(source)) => Err(StorageError::Io {
+                path: path.to_path_buf(),
+                source,
+            }),
+        }
+    }
+
     /// Creates storage inside the `todify` subdirectory of `data_directory`.
     ///
-    /// Creates the `todify` directory if it does not exist. This is used by [`Self::new`]
-    /// and lets tests run against a temporary directory.
+    /// Creates the `todify` directory if it does not exist and locks `todify.lock` in it.
+    /// This is used by [`Self::new`] and lets tests run against a temporary directory.
+    ///
+    /// Returns [`StorageError::LockedByAnotherInstance`] if another storage holds the lock,
+    /// or [`StorageError::Io`] if the directory cannot be created or `todify.lock` cannot
+    /// be opened or locked.
     fn with_data_directory(data_directory: PathBuf) -> Result<Self, StorageError> {
         let app_directory = data_directory.join("todify");
         let lists_path = app_directory.join("lists.json");
@@ -210,6 +256,9 @@ impl LocalStorage {
         let temp_corrupt_lists_path = app_directory.join("temp_corrupt_lists.json");
 
         Self::create_directory(&app_directory)?;
+        // Full Release (core/local_storage): read-only mode opens the storage without
+        // this lock.
+        let lock_file = Self::lock_file(&app_directory.join("todify.lock"))?;
 
         Ok(Self {
             app_directory,
@@ -220,6 +269,7 @@ impl LocalStorage {
             startup_lists_path,
             temp_startup_lists_path,
             temp_corrupt_lists_path,
+            _lock_file: lock_file,
         })
     }
 
@@ -549,6 +599,69 @@ mod tests {
                 other => panic!("Expected Io error, got {other:?}"),
             },
             DirectorySync::Done => panic!("Expected Failed, got Done"),
+        }
+    }
+
+    #[test]
+    fn a_second_storage_in_the_same_directory_is_locked_out() {
+        let temp = TempDir::new().unwrap();
+        let _first = storage(&temp);
+
+        match LocalStorage::with_data_directory(temp.path().to_path_buf()) {
+            Err(StorageError::LockedByAnotherInstance { path }) => {
+                assert_eq!(path, temp.path().join("todify").join("todify.lock"));
+            }
+            Err(other) => panic!("Expected LockedByAnotherInstance error, got {other:?}"),
+            Ok(_) => panic!("Expected LockedByAnotherInstance error, got a storage"),
+        }
+    }
+
+    #[test]
+    fn dropping_the_storage_releases_the_lock() {
+        let temp = TempDir::new().unwrap();
+        let first = storage(&temp);
+
+        drop(first);
+
+        let second = LocalStorage::with_data_directory(temp.path().to_path_buf());
+        assert!(second.is_ok());
+    }
+
+    #[test]
+    fn a_leftover_unlocked_lock_file_does_not_block_opening() {
+        let temp = TempDir::new().unwrap();
+        let app_directory = temp.path().join("todify");
+        std::fs::create_dir(&app_directory).unwrap();
+        write_file(&app_directory.join("todify.lock"), "");
+
+        let storage = LocalStorage::with_data_directory(temp.path().to_path_buf());
+        assert!(storage.is_ok());
+    }
+
+    #[test]
+    fn saving_does_not_release_the_lock() {
+        let temp = TempDir::new().unwrap();
+        let first = storage(&temp);
+
+        first.save_lists(&manager_with_lists(&["A"])).unwrap();
+
+        assert!(matches!(
+            LocalStorage::with_data_directory(temp.path().to_path_buf()),
+            Err(StorageError::LockedByAnotherInstance { .. })
+        ));
+    }
+
+    #[test]
+    fn opening_returns_io_error_when_the_lock_file_cannot_be_opened() {
+        let temp = TempDir::new().unwrap();
+        let lock_path = temp.path().join("todify").join("todify.lock");
+        // A directory cannot be opened for writing.
+        std::fs::create_dir_all(&lock_path).unwrap();
+
+        match LocalStorage::with_data_directory(temp.path().to_path_buf()) {
+            Err(StorageError::Io { path, .. }) => assert_eq!(path, lock_path),
+            Err(other) => panic!("Expected Io error, got {other:?}"),
+            Ok(_) => panic!("Expected Io error, got a storage"),
         }
     }
 

@@ -1588,10 +1588,11 @@ fn can_work_anyway(error: &StorageError) -> bool {
         // Not `Io`: the file may be fine and only unreadable for now. A later
         // save would then take it as good, and after two saves of the empty
         // lists it would be gone from `lists.json` and from the presave copy.
-        // The other two do not mean that the file is damaged.
+        // The others do not mean that the file is damaged.
         StorageError::Io { .. }
         | StorageError::Serialization { .. }
-        | StorageError::DataDirectoryNotFound => false,
+        | StorageError::DataDirectoryNotFound
+        | StorageError::LockedByAnotherInstance { .. } => false,
     }
 }
 
@@ -1615,6 +1616,9 @@ fn error_detail(error: &StorageError) -> String {
             "{}: format version {version_found} is not supported",
             path.display()
         ),
+        StorageError::LockedByAnotherInstance { path } => {
+            format!("{}: locked by another instance", path.display())
+        }
     }
 }
 
@@ -1751,6 +1755,9 @@ mod tests {
                 source: parser_error(),
             },
             StorageError::DataDirectoryNotFound,
+            StorageError::LockedByAnotherInstance {
+                path: PathBuf::from("todify.lock"),
+            },
         ];
 
         for error in errors {
@@ -1805,6 +1812,18 @@ mod tests {
         assert_eq!(
             error_detail(&error),
             "lists.json: format version 7 is not supported"
+        );
+    }
+
+    #[test]
+    fn locked_storage_detail_has_the_path_and_says_it_is_locked() {
+        let error = StorageError::LockedByAnotherInstance {
+            path: PathBuf::from("todify.lock"),
+        };
+
+        assert_eq!(
+            error_detail(&error),
+            "todify.lock: locked by another instance"
         );
     }
 }

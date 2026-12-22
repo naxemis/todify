@@ -17,4 +17,7 @@ pub enum StorageError {
     DataDirectoryNotFound,
     /// The stored file uses a format version that this build cannot read.
     UnsupportedFormatVersion { path: PathBuf, version_found: u64 },
+    /// Another instance of the application holds the lock on the lock file at `path`.
+    /// This is not an I/O error.
+    LockedByAnotherInstance { path: PathBuf },
 }
