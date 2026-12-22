@@ -46,7 +46,7 @@ The author chose the color palettes and decided how each part should look and be
 - [ ] Settings screen and user preferences
 - [ ] Read-only mode and working with a corrupt lists file
 - [ ] Autosave after a period of inactivity
-- [ ] Single-instance lock
+- [x] Single-instance lock
 - [x] Warnings shown as toasts
 - [ ] Localized error messages
 
