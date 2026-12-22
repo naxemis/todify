@@ -885,11 +885,18 @@ impl App {
     /// The current screen with the toast, the open menu and dialogs over it.
     fn window_content<'a>(&'a self, lists: &'a ListManager) -> Element<'a, Message> {
         let palette = self.theme.palette();
+        let read_only = self.mode == WorkingMode::ReadOnly;
 
         let screen = match self.current_screen {
             Screen::Welcome => text("todify").into(),
-            Screen::Home => home::view(palette, lists),
-            Screen::List => list::view(palette, lists, self.selected_list, self.drag.as_ref()),
+            Screen::Home => home::view(palette, lists, read_only),
+            Screen::List => list::view(
+                palette,
+                lists,
+                self.selected_list,
+                self.drag.as_ref(),
+                read_only,
+            ),
             Screen::Settings => settings::view(palette),
         };
 

@@ -3,7 +3,7 @@ pub(crate) mod list;
 pub(crate) mod settings;
 pub(crate) mod welcome;
 
-use iced::widget::{container, row};
+use iced::widget::{container, row, text};
 use iced::{Element, Length};
 use todify_core::managers::list_manager::ListManager;
 
@@ -30,4 +30,15 @@ pub(crate) fn sidebar_layout<'a>(
         .clip(true);
 
     row![sidebar, content].into()
+}
+
+/// The "Read-only" label of a screen header. It never wraps, and in a header row
+/// it keeps its full width next to an element that fills the rest.
+pub(crate) fn read_only_label<'a>(palette: Palette) -> Element<'a, Message> {
+    text("Read-only")
+        .size(style::FONT_SIZE_CAPTION)
+        .font(style::FONT_SEMIBOLD)
+        .wrapping(text::Wrapping::None)
+        .style(move |_theme| style::text::read_only(palette))
+        .into()
 }

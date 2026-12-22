@@ -2,28 +2,30 @@
 // AGPL 3.0
 
 //! The List screen, from `mockups/src/screens/List.vue`: the name of the
-//! selected list above its board.
+//! selected list above its board. In read-only mode the "Read-only" label stands
+//! to the right of the name, and the board has no add buttons.
 
-use iced::widget::{column, container, text};
-use iced::{Element, Length, padding};
+use iced::widget::{column, container, row, text};
+use iced::{Element, Length, alignment, padding};
 use todify_core::managers::list_manager::ListManager;
 use todify_core::models::list::List;
 
 use crate::app::{Drag, Message};
-use crate::screens::sidebar_layout;
+use crate::screens::{read_only_label, sidebar_layout};
 use crate::style::{self, Palette};
 use crate::widgets::table;
 
 /// The selected list, or an empty state when nothing is selected or the id
-/// matches no list.
+/// matches no list. The empty state looks the same with `read_only`.
 pub(crate) fn view<'a>(
     palette: Palette,
     lists: &'a ListManager,
     selected_list: Option<u16>,
     drag: Option<&Drag>,
+    read_only: bool,
 ) -> Element<'a, Message> {
     let content = match selected_list.and_then(|id| lists.get_by_id(id)) {
-        Some(list) => list_content(palette, list, drag),
+        Some(list) => list_content(palette, list, drag, read_only),
         None => empty_state(palette),
     };
 
@@ -32,13 +34,23 @@ pub(crate) fn view<'a>(
 
 /// The header with the list name and, under it, the board. There is no spacing
 /// between them: the gap comes from the top padding of the table.
-fn list_content<'a>(palette: Palette, list: &'a List, drag: Option<&Drag>) -> Element<'a, Message> {
-    column![header(list), table::view(palette, list, drag)].into()
+fn list_content<'a>(
+    palette: Palette,
+    list: &'a List,
+    drag: Option<&Drag>,
+    read_only: bool,
+) -> Element<'a, Message> {
+    column![
+        header(palette, list, read_only),
+        table::view(palette, list, drag, read_only)
+    ]
+    .into()
 }
 
-/// The list name on one line, clipped without an ellipsis. The bottom padding is
-/// missing on purpose, see `list_content`.
-fn header<'a>(list: &'a List) -> Element<'a, Message> {
+/// The list name on one line, clipped without an ellipsis, with `read_only`
+/// before the "Read-only" label. The bottom padding is missing on purpose, see
+/// `list_content`.
+fn header<'a>(palette: Palette, list: &'a List, read_only: bool) -> Element<'a, Message> {
     let name = text(list.get_name())
         .size(style::FONT_SIZE_SCREEN_TITLE)
         .font(style::FONT_SEMIBOLD)
@@ -47,10 +59,16 @@ fn header<'a>(list: &'a List) -> Element<'a, Message> {
     // The clip is on the inner container, so a long name ends before the padding.
     let clipped = container(name).width(Length::Fill).clip(true);
 
-    // The "Read-only" label goes to the right of the name here (Full Release,
-    // app/mode).
+    let line: Element<'a, Message> = if read_only {
+        row![clipped, read_only_label(palette)]
+            .spacing(style::SCREEN_HEADER_ITEM_GAP)
+            .align_y(alignment::Vertical::Center)
+            .into()
+    } else {
+        clipped.into()
+    };
 
-    container(clipped)
+    container(line)
         .padding(
             padding::top(style::WINDOW_PADDING)
                 .left(style::WINDOW_PADDING)
