@@ -59,6 +59,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
         Message::ListsLoaded(_)
         | Message::StartupSnapshotSaved(_)
         | Message::RefreshRequested
+        | Message::AutoRefreshDue
         | Message::ListsRefreshed(_)
         | Message::SaveRequested
         | Message::ListsSaved(_)
@@ -144,6 +145,7 @@ mod tests {
             Message::ListSelected(1),
             Message::HomeOpened,
             Message::RefreshRequested,
+            Message::AutoRefreshDue,
             Message::ListsRefreshed(Ok(LoadOutcome::Missing)),
             Message::SaveRequested,
             Message::ErrorRetryRequested,

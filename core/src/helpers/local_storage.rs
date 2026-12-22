@@ -576,6 +576,10 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::ffi::OsString;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{self, Sender};
+    use std::thread;
+    use std::time::{Duration, Instant};
     use tempfile::TempDir;
 
     fn storage(temp: &TempDir) -> LocalStorage {
@@ -1162,6 +1166,76 @@ mod tests {
             }
             other => panic!("Expected UnsupportedFormatVersion error, got {other:?}"),
         }
+    }
+
+    /// Reads the lists in `data_directory` without the lock until `stop` is set or
+    /// `deadline` passes, and returns the number of reads. Sends to `started` after the
+    /// first one.
+    ///
+    /// Returns a description of the first read that does not give [`LoadOutcome::Loaded`].
+    fn read_until_stopped(
+        data_directory: &Path,
+        stop: &AtomicBool,
+        deadline: Instant,
+        started: Sender<()>,
+    ) -> Result<u32, String> {
+        let mut reads = 0;
+
+        while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
+            match LocalStorage::load_lists_read_only_from(data_directory) {
+                Ok(LoadOutcome::Loaded(_)) => reads += 1,
+                other => return Err(format!("after {reads} good reads: {other:?}")),
+            }
+
+            if reads == 1 {
+                // Fails only when nothing waits for it any more.
+                let _ = started.send(());
+            }
+        }
+
+        Ok(reads)
+    }
+
+    #[test]
+    fn saving_works_while_the_lists_are_read_without_the_lock() {
+        const SAVES: usize = 50;
+
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let managers = [manager_with_lists(&["A"]), manager_with_lists(&["B"])];
+        // The reader needs a `lists.json` from its first read on.
+        storage.save_lists(&managers[0]).unwrap();
+
+        let stop = AtomicBool::new(false);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let (started, first_read) = mpsc::channel();
+
+        // Nothing in the scope panics before `stop` is set, so the reader always ends.
+        let (saves, reads) = thread::scope(|scope| {
+            let reader = scope.spawn(|| read_until_stopped(temp.path(), &stop, deadline, started));
+
+            // Without the wait, all the saves could end before the first read. An error
+            // means that the reader failed, and its result tells why.
+            let _ = first_read.recv_timeout(Duration::from_secs(5));
+
+            let saves = managers
+                .iter()
+                .cycle()
+                .take(SAVES)
+                .take_while(|_| Instant::now() < deadline)
+                .try_fold(0, |saved, manager| {
+                    storage.save_lists(manager).map(|_| saved + 1)
+                });
+
+            stop.store(true, Ordering::Relaxed);
+
+            (saves, reader.join())
+        });
+
+        assert!(
+            matches!((&saves, &reads), (Ok(SAVES), Ok(Ok(1..)))),
+            "saves: {saves:?}, reads: {reads:?}"
+        );
     }
 
     #[test]

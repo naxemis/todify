@@ -54,7 +54,7 @@ impl Warning {
             ),
             Warning::ListsRefreshFailed(_) => (
                 "Could not refresh lists",
-                "The lists on screen may be out of date. Press F5 to try again.".to_owned(),
+                "The lists on screen may be out of date. Todify will keep trying.".to_owned(),
             ),
         }
     }

@@ -31,6 +31,13 @@ use warnings::{Warning, WarningQueue};
 /// full time starts again when its detail is hidden.
 const TOAST_DURATION: Duration = Duration::from_secs(10);
 
+/// How often read-only mode reads the lists again on its own.
+const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Which failed refresh in a row shows a toast; the later ones are silent. Not
+/// the first one: a read can fall right when the other window replaces the file.
+const FAILED_REFRESHES_FOR_TOAST: u8 = 2;
+
 #[derive(Debug, Clone)]
 pub enum Message {
     /// The lists were read from disk: at startup, on a retry or when read-only
@@ -40,6 +47,9 @@ pub enum Message {
     StartupSnapshotSaved(Result<DirectorySync, Arc<StorageError>>),
     /// The user pressed F5 or Ctrl+R, or Cmd+R on macOS.
     RefreshRequested,
+    /// Time for read-only mode to read the lists again on its own:
+    /// [`REFRESH_INTERVAL`] passed or the window got the focus.
+    AutoRefreshDue,
     /// A refresh of the lists ended. It is apart from `ListsLoaded`, because
     /// a failure here must not open a dialog.
     ListsRefreshed(Result<LoadOutcome, Arc<StorageError>>),
@@ -351,6 +361,9 @@ pub struct App {
     save_in_progress: bool,
     /// Whether a refresh is running. No other one starts until it ends.
     refresh_in_progress: bool,
+    /// The number of failed refreshes in a row, which decides whether a failure
+    /// shows a toast. A refresh that the user asked for starts one short of it.
+    failed_refreshes: u8,
     /// The ID of the window that the user asked to close and that waits for
     /// the running save to end.
     pending_close: Option<window::Id>,
@@ -404,6 +417,7 @@ impl App {
             dirty: false,
             save_in_progress: false,
             refresh_in_progress: false,
+            failed_refreshes: 0,
             pending_close: None,
             close_question: None,
             warnings: WarningQueue::default(),
@@ -443,6 +457,9 @@ impl App {
                     let manager_clone = manager.clone();
                     self.lists = Some(manager);
                     self.warnings.push(Warning::ListsRecovered(kept_corrupt));
+                    // That toast already tells that `lists.json` is unusable, so
+                    // the automatic refresh stays silent about it.
+                    self.failed_refreshes = FAILED_REFRESHES_FOR_TOAST;
                     self.warn_on_failed_sync(directory_sync);
                     self.startup_snapshot_task(manager_clone)
                 }
@@ -467,7 +484,16 @@ impl App {
                 self.warnings.push(Warning::StartupSnapshotFailed(error));
                 Task::none()
             }
-            Message::RefreshRequested => self.refresh_lists_task(),
+            Message::RefreshRequested => {
+                // The user asked, so a failure must show at once. Also while a
+                // refresh is running: its result answers the key too.
+                if self.can_refresh() {
+                    self.failed_refreshes = FAILED_REFRESHES_FOR_TOAST - 1;
+                }
+
+                self.refresh_lists_task()
+            }
+            Message::AutoRefreshDue => self.refresh_lists_task(),
             Message::ListsRefreshed(result) => {
                 self.finish_refresh(result);
                 Task::none()
@@ -851,12 +877,13 @@ impl App {
         title.to_owned()
     }
 
-    /// The timer of the visible toast, unless its detail is expanded, and the
-    /// events that no widget reports: the release that ends a drag, the
-    /// keyboard shortcuts and the request to close the window. A release comes
-    /// from here, not from a `mouse_area`, which stays silent when the cursor
-    /// is outside it, also outside the window. It listens without a drag too: a
-    /// quick click can press and release before a new subscription starts.
+    /// The timer of the visible toast, unless its detail is expanded, the
+    /// automatic refresh of read-only mode, and the events that no widget
+    /// reports: the release that ends a drag, the keyboard shortcuts and the
+    /// request to close the window. A release comes from here, not from a
+    /// `mouse_area`, which stays silent when the cursor is outside it, also
+    /// outside the window. It listens without a drag too: a quick click can
+    /// press and release before a new subscription starts.
     pub fn subscription(&self) -> Subscription<Message> {
         // The number is part of the identity of the timer: a new toast starts a
         // new timer with the full time, and the timer of a closed one stops.
@@ -869,11 +896,23 @@ impl App {
             None => Subscription::none(),
         };
 
+        // The timer runs also without the focus, because both windows can be
+        // side by side.
+        let auto_refresh = if self.can_refresh() {
+            Subscription::batch([
+                iced::time::every(REFRESH_INTERVAL).map(|_| Message::AutoRefreshDue),
+                event::listen_with(focus_message),
+            ])
+        } else {
+            Subscription::none()
+        };
+
         Subscription::batch([
             event::listen_with(release_message),
             event::listen_with(shortcut_message),
             window::close_requests().map(Message::CloseRequested),
             toast_timer,
+            auto_refresh,
         ])
     }
 
@@ -1538,19 +1577,20 @@ impl App {
         )
     }
 
-    /// Starts reading the lists from disk again in the background. Does
-    /// nothing in normal mode, when the lists are not loaded or when a refresh
-    /// is already running.
-    fn refresh_lists_task(&mut self) -> Task<Message> {
+    /// Whether the lists on screen can be read again: only in read-only mode and
+    /// only once they are loaded.
+    fn can_refresh(&self) -> bool {
         // In normal mode the file is older than unsaved changes, so reading it
-        // would drop them.
-        if self.mode != WorkingMode::ReadOnly {
-            return Task::none();
-        }
+        // would drop them. Without lists the first load is still running or has
+        // failed, and that load has its own dialog.
+        self.mode == WorkingMode::ReadOnly && self.lists.is_some()
+    }
 
-        // Without lists the first load is still running or has failed, and
-        // that load has its own dialog.
-        if self.lists.is_none() || self.refresh_in_progress {
+    /// Starts reading the lists from disk again in the background. Does
+    /// nothing when [`Self::can_refresh`] is false or when a refresh is already
+    /// running.
+    fn refresh_lists_task(&mut self) -> Task<Message> {
+        if !self.can_refresh() || self.refresh_in_progress {
             return Task::none();
         }
 
@@ -1564,8 +1604,8 @@ impl App {
 
     /// Ends the refresh. Only a loaded `lists.json` replaces the lists; after a
     /// failure they stay on screen, also when a backup loads, because it is
-    /// older than them. Unlike the first load, it takes no snapshot and opens
-    /// no dialog.
+    /// older than them. A success ends the series of failures. Unlike the first
+    /// load, it takes no snapshot and opens no dialog.
     fn finish_refresh(&mut self, result: Result<LoadOutcome, Arc<StorageError>>) {
         // Before anything else, so no result can leave refreshing blocked.
         self.refresh_in_progress = false;
@@ -1580,6 +1620,7 @@ impl App {
                     self.selected_list = None;
                 }
                 self.lists = Some(manager);
+                self.failed_refreshes = 0;
             }
             // With no lists on screen, a missing file only means that the
             // other window has not saved anything yet.
@@ -1587,13 +1628,25 @@ impl App {
                 if self
                     .lists
                     .as_ref()
-                    .is_some_and(|lists| lists.get_all().is_empty()) => {}
+                    .is_some_and(|lists| lists.get_all().is_empty()) =>
+            {
+                self.failed_refreshes = 0;
+            }
             Ok(LoadOutcome::Missing | LoadOutcome::Recovered { .. }) => {
-                self.warnings.push(Warning::ListsRefreshFailed(None));
+                self.warn_on_failed_refresh(None);
             }
-            Err(error) => {
-                self.warnings.push(Warning::ListsRefreshFailed(Some(error)));
-            }
+            Err(error) => self.warn_on_failed_refresh(Some(error)),
+        }
+    }
+
+    /// Counts a failed refresh and adds a warning with `cause` when this is the
+    /// failure to tell about, see [`FAILED_REFRESHES_FOR_TOAST`].
+    fn warn_on_failed_refresh(&mut self, cause: Option<Arc<StorageError>>) {
+        // Saturating: failures can go on for as long as the window is open.
+        self.failed_refreshes = self.failed_refreshes.saturating_add(1);
+
+        if self.failed_refreshes == FAILED_REFRESHES_FOR_TOAST {
+            self.warnings.push(Warning::ListsRefreshFailed(cause));
         }
     }
 
@@ -1687,6 +1740,11 @@ fn release_message(event: Event, _status: event::Status, _window: window::Id) ->
             | Event::Touch(touch::Event::FingerLifted { .. })
     )
     .then_some(Message::DragReleased)
+}
+
+/// [`Message::AutoRefreshDue`] when `event` gives the window the focus.
+fn focus_message(event: Event, _status: event::Status, _window: window::Id) -> Option<Message> {
+    matches!(event, Event::Window(window::Event::Focused)).then_some(Message::AutoRefreshDue)
 }
 
 /// [`Message::SaveRequested`] when `event` presses Ctrl+S, and
@@ -2232,10 +2290,12 @@ mod tests {
         Some(list.get_name())
     }
 
-    /// Checks that a refresh with `result` ended, kept the lists of
-    /// [`refreshing_app`] and showed the warning, and returns its detail.
+    /// Checks that a refresh with `result` that the user asked for ended, kept
+    /// the lists of [`refreshing_app`] and showed the warning, and returns its
+    /// detail.
     fn kept_lists_warning_detail(result: Result<LoadOutcome, Arc<StorageError>>) -> Option<String> {
         let (mut app, list_id) = refreshing_app();
+        let _ = app.update(Message::RefreshRequested);
 
         let task = app.update(Message::ListsRefreshed(result));
 
@@ -2337,5 +2397,181 @@ mod tests {
         let task = app.update(Message::RefreshRequested);
 
         assert_eq!(task.units(), 1);
+    }
+
+    /// Starts an automatic refresh of `app` and ends it with an error.
+    fn fail_an_automatic_refresh(app: &mut App) {
+        let error = Arc::new(StorageError::DataDirectoryNotFound);
+
+        let _ = app.update(Message::AutoRefreshDue);
+        let _ = app.update(Message::ListsRefreshed(Err(error)));
+    }
+
+    /// Whether the visible toast of `app` tells about a failed refresh.
+    fn shows_refresh_warning(app: &App) -> bool {
+        matches!(app.warnings.current(), Some(Warning::ListsRefreshFailed(_)))
+    }
+
+    #[test]
+    fn an_automatic_refresh_starts_only_in_read_only_mode() {
+        for (mode, units) in [(WorkingMode::ReadOnly, 1), (WorkingMode::Normal, 0)] {
+            let (mut app, ..) = app_with_a_card(mode);
+
+            let task = app.update(Message::AutoRefreshDue);
+
+            assert_eq!(task.units(), units, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn only_read_only_mode_with_lists_listens_for_an_automatic_refresh() {
+        let (normal, ..) = app_with_a_card(WorkingMode::Normal);
+        let (read_only, ..) = app_with_a_card(WorkingMode::ReadOnly);
+        let mut without_lists = App::initial();
+        without_lists.mode = WorkingMode::ReadOnly;
+        let normal_units = normal.subscription().units();
+
+        // The timer and the focus listener.
+        assert_eq!(read_only.subscription().units(), normal_units + 2);
+        assert_eq!(without_lists.subscription().units(), normal_units);
+    }
+
+    #[test]
+    fn only_the_second_automatic_failure_in_a_row_warns() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::ReadOnly);
+
+        fail_an_automatic_refresh(&mut app);
+        assert!(!shows_refresh_warning(&app));
+
+        fail_an_automatic_refresh(&mut app);
+        assert!(shows_refresh_warning(&app));
+
+        // Closed first, so the queue cannot be what skips the next one.
+        let _ = app.update(Message::ToastDismissed);
+        fail_an_automatic_refresh(&mut app);
+        assert!(!shows_refresh_warning(&app));
+    }
+
+    #[test]
+    fn a_successful_refresh_starts_a_new_series_of_failures() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::ReadOnly);
+        fail_an_automatic_refresh(&mut app);
+        let lists = app.lists.clone().unwrap();
+
+        let _ = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Loaded(lists))));
+
+        fail_an_automatic_refresh(&mut app);
+        assert!(!shows_refresh_warning(&app));
+        fail_an_automatic_refresh(&mut app);
+        assert!(shows_refresh_warning(&app));
+    }
+
+    #[test]
+    fn a_missing_file_without_lists_on_screen_ends_the_series() {
+        let mut app = App::initial();
+        app.mode = WorkingMode::ReadOnly;
+        app.lists = Some(ListManager::new());
+        fail_an_automatic_refresh(&mut app);
+
+        let _ = app.update(Message::ListsRefreshed(Ok(LoadOutcome::Missing)));
+
+        fail_an_automatic_refresh(&mut app);
+        assert!(!shows_refresh_warning(&app));
+    }
+
+    #[test]
+    fn a_failure_after_a_requested_refresh_warns_at_once() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::ReadOnly);
+        // A series that has already had its toast.
+        fail_an_automatic_refresh(&mut app);
+        fail_an_automatic_refresh(&mut app);
+        let _ = app.update(Message::ToastDismissed);
+
+        let _ = app.update(Message::RefreshRequested);
+        let error = Arc::new(StorageError::DataDirectoryNotFound);
+        let _ = app.update(Message::ListsRefreshed(Err(error)));
+
+        assert!(shows_refresh_warning(&app));
+    }
+
+    #[test]
+    fn a_request_during_an_automatic_refresh_makes_its_failure_warn() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::ReadOnly);
+        let _ = app.update(Message::AutoRefreshDue);
+
+        let task = app.update(Message::RefreshRequested);
+        let error = Arc::new(StorageError::DataDirectoryNotFound);
+        let _ = app.update(Message::ListsRefreshed(Err(error)));
+
+        assert_eq!(task.units(), 0);
+        assert!(shows_refresh_warning(&app));
+    }
+
+    #[test]
+    fn after_a_start_from_a_backup_the_automatic_refresh_is_silent() {
+        let mut app = App::initial();
+        app.mode = WorkingMode::ReadOnly;
+        let backup = LoadOutcome::Recovered {
+            manager: ListManager::new(),
+            source: PathBuf::from("presave_lists.json"),
+            kept_corrupt: None,
+            directory_sync: DirectorySync::Done,
+        };
+        let _ = app.update(Message::ListsLoaded(Ok(backup)));
+        let _ = app.update(Message::ToastDismissed);
+
+        fail_an_automatic_refresh(&mut app);
+        fail_an_automatic_refresh(&mut app);
+
+        assert!(app.warnings.current().is_none());
+    }
+
+    #[test]
+    fn normal_mode_counts_no_requested_refresh() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+
+        let _ = app.update(Message::RefreshRequested);
+
+        assert_eq!(app.failed_refreshes, 0);
+    }
+
+    #[test]
+    fn the_count_of_failed_refreshes_does_not_overflow() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::ReadOnly);
+        app.failed_refreshes = u8::MAX;
+
+        fail_an_automatic_refresh(&mut app);
+
+        assert_eq!(app.failed_refreshes, u8::MAX);
+        assert!(!shows_refresh_warning(&app));
+    }
+
+    /// The message for the window event `event`.
+    fn window_event_message(event: window::Event) -> Option<Message> {
+        let event = Event::Window(event);
+
+        focus_message(event, event::Status::Ignored, window::Id::unique())
+    }
+
+    #[test]
+    fn getting_the_focus_requests_an_automatic_refresh() {
+        let message = window_event_message(window::Event::Focused);
+
+        assert!(matches!(message, Some(Message::AutoRefreshDue)));
+    }
+
+    #[test]
+    fn other_window_events_request_nothing() {
+        let events = [
+            window::Event::Unfocused,
+            window::Event::Moved(Point::ORIGIN),
+            window::Event::CloseRequested,
+        ];
+
+        for event in events {
+            let case = format!("{event:?}");
+
+            assert!(window_event_message(event).is_none(), "{case}");
+        }
     }
 }
