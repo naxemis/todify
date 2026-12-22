@@ -1,14 +1,16 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
+mod warnings;
+
 use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
 use iced::{
     Element, Event, Length, Point, Subscription, Task, Vector, event, keyboard, mouse, touch,
     window,
 };
 use std::cmp::Ordering;
-use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use todify_core::errors::storage_error::StorageError;
 use todify_core::helpers::directory_sync::DirectorySync;
 use todify_core::helpers::load_outcome::LoadOutcome;
@@ -21,6 +23,10 @@ use crate::overlays::{
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
+use warnings::{Warning, WarningQueue};
+
+/// How long a toast stays before it closes itself.
+const TOAST_DURATION: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -134,6 +140,11 @@ pub enum Message {
     /// The user released the left mouse button or lifted a finger, anywhere:
     /// also outside the window after a press inside it.
     DragReleased,
+    /// The user clicked "×" on the toast.
+    #[expect(dead_code, reason = "The toast view will send it")]
+    ToastDismissed,
+    /// The time of a toast ran out; holds the number of that toast.
+    ToastExpired(u64),
 }
 
 #[allow(dead_code)]
@@ -142,16 +153,6 @@ pub enum Screen {
     Home,
     List,
     Settings,
-}
-
-#[allow(dead_code)]
-enum Warning {
-    /// Holds the copy of the unusable `lists.json`, if there was one.
-    ListsRecovered(Option<PathBuf>),
-    StartupSnapshotFailed(Arc<StorageError>),
-    /// A file was replaced, but the data folder could not be synced, so the
-    /// change may not survive a crash.
-    DirectorySyncFailed,
 }
 
 enum Error {
@@ -311,7 +312,8 @@ pub struct App {
     pending_close: Option<window::Id>,
     /// The question about unsaved changes, when it is open.
     close_question: Option<CloseQuestion>,
-    warnings: Vec<Warning>,
+    /// The warnings for the toast, the visible one first.
+    warnings: WarningQueue,
     current_error: Option<Error>,
     /// The ID of the list shown on the List screen. It lives here, not in
     /// `Screen::List`, so it survives going to another screen and back.
@@ -348,7 +350,7 @@ impl App {
             save_in_progress: false,
             pending_close: None,
             close_question: None,
-            warnings: Vec::new(),
+            warnings: WarningQueue::default(),
             current_error: None,
             selected_list: None,
             theme: ThemeId::default(),
@@ -403,8 +405,8 @@ impl App {
                 self.warn_on_failed_sync(directory_sync);
                 Task::none()
             }
-            Message::StartupSnapshotSaved(Err(error)) => {
-                self.warnings.push(Warning::StartupSnapshotFailed(error));
+            Message::StartupSnapshotSaved(Err(_)) => {
+                self.warnings.push(Warning::StartupSnapshotFailed);
                 Task::none()
             }
             Message::SaveRequested => self.save_lists_task(),
@@ -704,6 +706,14 @@ impl App {
                 self.finish_drag();
                 Task::none()
             }
+            Message::ToastDismissed => {
+                self.warnings.dismiss();
+                Task::none()
+            }
+            Message::ToastExpired(number) => {
+                self.warnings.expire(number);
+                Task::none()
+            }
         }
     }
 
@@ -722,16 +732,27 @@ impl App {
         title.to_owned()
     }
 
-    /// The events that no widget reports: the release that ends a drag, the
-    /// keyboard shortcuts and the request to close the window. A release comes
-    /// from here, not from a `mouse_area`, which stays silent when the cursor
-    /// is outside it, also outside the window. It listens without a drag too:
-    /// a quick click can press and release before a new subscription starts.
+    /// The timer of the visible toast and the events that no widget reports:
+    /// the release that ends a drag, the keyboard shortcuts and the request to
+    /// close the window. A release comes from here, not from a `mouse_area`,
+    /// which stays silent when the cursor is outside it, also outside the
+    /// window. It listens without a drag too: a quick click can press and
+    /// release before a new subscription starts.
     pub fn subscription(&self) -> Subscription<Message> {
+        // The number is part of the identity of the timer: a new toast starts a
+        // new timer with the full time, and the timer of a closed one stops.
+        let toast_timer = match self.warnings.toast_number() {
+            Some(number) => iced::time::every(TOAST_DURATION)
+                .with(number)
+                .map(|(number, _)| Message::ToastExpired(number)),
+            None => Subscription::none(),
+        };
+
         Subscription::batch([
             event::listen_with(release_message),
             event::listen_with(shortcut_message),
             window::close_requests().map(Message::CloseRequested),
+            toast_timer,
         ])
     }
 
@@ -1518,6 +1539,7 @@ mod tests {
     use iced::keyboard::key::{Code, Physical};
     use iced::keyboard::{Key, Location, Modifiers};
     use std::io;
+    use std::path::PathBuf;
 
     /// The message for a press of the key `code` that types `letter`.
     fn press(letter: &str, code: Code, modifiers: Modifiers, repeat: bool) -> Option<Message> {
