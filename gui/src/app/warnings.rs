@@ -17,10 +17,6 @@ pub(super) enum Warning {
 impl Warning {
     /// The title and the message of the toast for the warning.
     // Full Release (app/errors): these texts move to the message catalog.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "The toast view will show these texts")
-    )]
     pub(super) fn text(&self) -> (&'static str, String) {
         match self {
             Warning::ListsRecovered(None) => (
@@ -77,10 +73,6 @@ impl WarningQueue {
     }
 
     /// The warning of the visible toast. `None` when there is no toast.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "The toast view will show this warning")
-    )]
     pub(super) fn current(&self) -> Option<&Warning> {
         self.warnings.front()
     }

@@ -18,7 +18,7 @@ use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
 use crate::overlays::{
-    card_form, column_name, confirm, context_menu, error, list_name, unsaved_changes,
+    card_form, column_name, confirm, context_menu, error, list_name, toast, unsaved_changes,
 };
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
@@ -141,7 +141,6 @@ pub enum Message {
     /// also outside the window after a press inside it.
     DragReleased,
     /// The user clicked "×" on the toast.
-    #[expect(dead_code, reason = "The toast view will send it")]
     ToastDismissed,
     /// The time of a toast ran out; holds the number of that toast.
     ToastExpired(u64),
@@ -774,7 +773,7 @@ impl App {
             .into()
     }
 
-    /// The current screen with the open menu and dialogs over it.
+    /// The current screen with the toast, the open menu and dialogs over it.
     fn window_content<'a>(&'a self, lists: &'a ListManager) -> Element<'a, Message> {
         let palette = self.theme.palette();
 
@@ -785,9 +784,23 @@ impl App {
             Screen::Settings => settings::view(palette),
         };
 
+        // The toast is under the menu and the dialogs, so it never covers their
+        // buttons. Its layer is there without a toast too: `stack` matches the
+        // state of the layers by their index, so a toast that expires would
+        // move an open form and take the focus from its input.
+        let toast = match self.warnings.current() {
+            Some(warning) => {
+                let (title, message) = warning.text();
+                toast::view(palette, title, message, Message::ToastDismissed)
+            }
+            None => space().into(),
+        };
+
         // The stack is there without a menu too: a different root widget would
         // reset the state of the screen, such as the scroll of the sidebar.
-        let mut layers = stack![screen].width(Length::Fill).height(Length::Fill);
+        let mut layers = stack![screen, toast]
+            .width(Length::Fill)
+            .height(Length::Fill);
 
         if let Some(menu) = &self.context_menu {
             let items = match menu.target {
