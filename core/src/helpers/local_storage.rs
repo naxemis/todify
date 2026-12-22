@@ -34,8 +34,9 @@ struct ListsFile<'manager> {
 /// - `lists.json` holds the current lists.
 /// - `presave_lists.json` holds the previous valid `lists.json`, copied before each save.
 /// - `startup_lists.json` holds a snapshot of the lists taken at application startup.
-/// - `lists.corrupt-<date>.json` holds a copy of a `lists.json` that could not be parsed,
-///   made before recovery replaces it. The date is the local time of the copy.
+/// - `lists.corrupt-<date>.json` holds a copy of a `lists.json` that could not be parsed
+///   or has an unsupported format version, made before recovery or a save overwrites it.
+///   The date is the local time of the copy.
 ///
 /// Each write goes to a temporary file first and then replaces the target, so an
 /// interrupted write does not leave a partially written file behind.
@@ -71,16 +72,27 @@ impl LocalStorage {
 
     /// Saves `manager` to `lists.json`.
     ///
-    /// The previous `lists.json` is first copied to `presave_lists.json` when it is valid.
+    /// An existing `lists.json` is backed up first. A valid one is copied to
+    /// `presave_lists.json`. One that cannot be parsed or has an unsupported format
+    /// version is copied to `lists.corrupt-<date>.json`, and `presave_lists.json` is not
+    /// changed.
     ///
-    /// Returns whether the application directory was synced after the write. A failed
-    /// sync is not an error, because `lists.json` has already been replaced.
+    /// Returns whether the application directory was synced after the write and after the
+    /// `lists.corrupt-<date>.json` copy, if one was made. A failed sync is not an error;
+    /// the result reports it.
     ///
     /// Returns an error if the backup or the write fails. In that case `lists.json` keeps
     /// its previous content.
     pub fn save_lists(&self, manager: &ListManager) -> Result<DirectorySync, StorageError> {
-        self.copy_lists_to_presave()?;
-        self.write_lists(manager, &self.temp_lists_path, &self.lists_path)
+        let kept_copy = self.back_up_lists()?;
+        let write_sync = self.write_lists(manager, &self.temp_lists_path, &self.lists_path)?;
+
+        // The path of the copy is ignored here. A toast could show it later, as it does
+        // after recovery from a backup.
+        Ok(match kept_copy {
+            Some((_, copy_sync)) => copy_sync.combine(write_sync),
+            None => write_sync,
+        })
     }
 
     /// Saves `manager` to `startup_lists.json`.
@@ -309,25 +321,31 @@ impl LocalStorage {
         Ok(Self::sync_app_directory(&self.app_directory))
     }
 
-    /// Copies the current `lists.json` to `presave_lists.json`.
+    /// Backs up the current `lists.json` before a save overwrites it.
     ///
-    /// Nothing is copied if `lists.json` is missing, or if it cannot be parsed or uses an
-    /// unsupported format version. This keeps the last good presave file intact.
+    /// A valid file is copied to `presave_lists.json` and `None` is returned. A file that
+    /// cannot be parsed or has an unsupported format version is copied by
+    /// [`Self::keep_corrupt_lists`] instead, which keeps the last good presave file
+    /// intact, and the result of that method is returned. Nothing is copied and `None` is
+    /// returned if `lists.json` is missing.
     ///
     /// Returns [`StorageError::Io`] if the file cannot be read or copied.
-    fn copy_lists_to_presave(&self) -> Result<(), StorageError> {
+    fn back_up_lists(&self) -> Result<Option<(PathBuf, DirectorySync)>, StorageError> {
         match Self::read_lists_bytes(&self.lists_path) {
-            Ok(None) => Ok(()),
+            Ok(None) => Ok(None),
             Ok(Some(data)) => match Self::parse_lists_bytes(&self.lists_path, &data) {
-                Ok(_) => self.replace_atomically(
-                    &data,
-                    &self.temp_presave_lists_path,
-                    &self.presave_lists_path,
-                ),
+                Ok(_) => {
+                    self.replace_atomically(
+                        &data,
+                        &self.temp_presave_lists_path,
+                        &self.presave_lists_path,
+                    )?;
+                    Ok(None)
+                }
                 Err(
                     StorageError::Deserialization { .. }
                     | StorageError::UnsupportedFormatVersion { .. },
-                ) => Ok(()),
+                ) => self.keep_corrupt_lists(),
                 Err(error) => Err(error),
             },
             Err(error) => Err(error),
@@ -337,14 +355,15 @@ impl LocalStorage {
     /// Copies the current `lists.json` to `lists.corrupt-<date>.json` and returns the path
     /// of the copy with the result of the directory sync after it.
     ///
+    /// This keeps a `lists.json` that cannot be used before recovery or a save overwrites
+    /// it, whether it cannot be parsed or has an unsupported format version.
+    ///
     /// The bytes are copied as they are, without parsing them. The date is the local time
     /// in the `%Y-%m-%dT%H-%M-%S` format, which has no colons because Windows does not
     /// allow them in file names. Nothing is copied and `None` is returned if `lists.json`
     /// is missing.
     ///
     /// Returns [`StorageError::Io`] if the file cannot be read or copied.
-    // Full Release (core/local_storage/save): feat/work-anyway will reuse this before
-    // overwriting the file.
     fn keep_corrupt_lists(&self) -> Result<Option<(PathBuf, DirectorySync)>, StorageError> {
         let Some(data) = Self::read_lists_bytes(&self.lists_path)? else {
             return Ok(None);
@@ -985,6 +1004,101 @@ mod tests {
 
         assert!(storage.presave_lists_path.exists());
         assert!(!storage.temp_presave_lists_path.exists());
+    }
+
+    #[test]
+    fn save_lists_keeps_a_copy_of_corrupt_lists_json() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let corrupt_lists = "Invalid JSON";
+        write_file(&storage.lists_path, corrupt_lists);
+
+        storage.save_lists(&manager_with_lists(&["New"])).unwrap();
+
+        let copies = corrupt_copies(&storage);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(read_file(&copies[0]), corrupt_lists);
+        let written = read_manager(&storage.lists_path);
+        assert_eq!(written.get_by_id(0).unwrap().get_name(), "New");
+        assert!(!storage.temp_corrupt_lists_path.exists());
+    }
+
+    #[test]
+    fn save_lists_keeps_a_copy_of_lists_json_with_future_format_version() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let future_lists = r#"{"format_version":2,"lists":{},"next_id":0}"#;
+        write_file(&storage.lists_path, future_lists);
+
+        storage.save_lists(&manager_with_lists(&["New"])).unwrap();
+
+        let copies = corrupt_copies(&storage);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(read_file(&copies[0]), future_lists);
+        let written = read_manager(&storage.lists_path);
+        assert_eq!(written.get_by_id(0).unwrap().get_name(), "New");
+        assert!(!storage.temp_corrupt_lists_path.exists());
+    }
+
+    #[test]
+    fn save_lists_makes_no_copy_when_lists_json_is_valid() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        write_manager(&storage.lists_path, &manager_with_lists(&["Old"]));
+
+        storage.save_lists(&manager_with_lists(&["New"])).unwrap();
+
+        assert!(corrupt_copies(&storage).is_empty());
+    }
+
+    #[test]
+    fn save_lists_makes_no_copy_when_lists_json_is_missing() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+
+        storage.save_lists(&manager_with_lists(&["New"])).unwrap();
+
+        assert!(corrupt_copies(&storage).is_empty());
+    }
+
+    #[test]
+    fn save_lists_keeps_one_copy_of_corrupt_lists_json_across_two_saves() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let corrupt_lists = "Invalid JSON";
+        write_file(&storage.lists_path, corrupt_lists);
+
+        storage.save_lists(&manager_with_lists(&["One"])).unwrap();
+        storage.save_lists(&manager_with_lists(&["Two"])).unwrap();
+
+        let copies = corrupt_copies(&storage);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(read_file(&copies[0]), corrupt_lists);
+    }
+
+    #[test]
+    fn save_lists_returns_io_error_and_keeps_files_when_copy_fails() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let corrupt_lists = "Invalid JSON";
+        write_file(&storage.lists_path, corrupt_lists);
+        write_manager(
+            &storage.presave_lists_path,
+            &manager_with_lists(&["Presaved"]),
+        );
+        let presave_before = read_file(&storage.presave_lists_path);
+        std::fs::create_dir(&storage.temp_corrupt_lists_path).unwrap();
+
+        match storage.save_lists(&manager_with_lists(&["New"])) {
+            Err(StorageError::Io { path, .. }) => {
+                assert_eq!(path, storage.temp_corrupt_lists_path);
+            }
+            other => panic!("Expected Io error, got {other:?}"),
+        }
+
+        assert_eq!(read_file(&storage.lists_path), corrupt_lists);
+        assert_eq!(read_file(&storage.presave_lists_path), presave_before);
+        assert!(corrupt_copies(&storage).is_empty());
     }
 
     #[test]

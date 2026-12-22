@@ -2,11 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/work-anyway
-// todo(core/local_storage/save): Before "work anyway" overwrites a lists.json that failed to load, keep it as a timestamped copy.
-// todo(overlays/error): Add a work-anyway button to the load error variant.
-// todo(app/load): On work-anyway, start with empty lists.
-
 // Branch: feat/single-instance-lock
 // todo(core/storage_error/lock): Add a variant for a lock held by another instance, separate from I/O errors.
 // todo(core/local_storage/lock): Hold an exclusive lock on todify.lock for the lifetime of LocalStorage (not on lists.json, which save replaces by rename).
