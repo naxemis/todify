@@ -51,6 +51,9 @@ pub enum Message {
     ErrorDismissed,
     /// The user asked to repeat what failed, from the error dialog.
     ErrorRetryRequested,
+    /// The user chose to start with empty lists, from the dialog of a failed
+    /// load.
+    WorkAnywayRequested,
     /// The user clicked "More details" or "Hide details" in the error dialog.
     ErrorDetailsToggled,
     /// The user chose to quit, from the dialog of an error that stops the
@@ -546,6 +549,24 @@ impl App {
                     None => Task::none(),
                 }
             }
+            // Sets no `dirty`: until the user changes something, the file stays
+            // as it is. Takes no startup snapshot: it would overwrite that
+            // backup with empty lists.
+            Message::WorkAnywayRequested => {
+                // Checked here too, so the message cannot close another error
+                // or replace the lists when no such dialog is open.
+                if let Some(OpenError {
+                    error: Error::ListsLoadFailed(storage_error),
+                    ..
+                }) = &self.current_error
+                    && can_work_anyway(storage_error)
+                {
+                    self.current_error = None;
+                    self.lists = Some(ListManager::new());
+                }
+
+                Task::none()
+            }
             Message::ErrorDetailsToggled => {
                 if let Some(open_error) = &mut self.current_error {
                     open_error.details_expanded = !open_error.details_expanded;
@@ -987,6 +1008,24 @@ impl App {
                     ("Retry", Variant::Primary, Message::ErrorRetryRequested),
                 ],
             )),
+            Error::ListsLoadFailed(storage_error) if can_work_anyway(storage_error) => {
+                // Full Release (overlays/error): a read-only button replaces
+                // "Quit".
+                let [quit, retry] = startup_error_buttons();
+                let work_anyway = ("Work anyway", Variant::Danger, Message::WorkAnywayRequested);
+
+                Some(error::view(
+                    palette,
+                    "Could not load lists",
+                    "The lists file is damaged or has an unsupported format. Retry, quit and \
+                     leave the file unchanged, or work anyway with empty lists. The next save \
+                     will keep a copy of the file and overwrite it.",
+                    Some(error_detail(storage_error)),
+                    expanded,
+                    Message::ErrorDetailsToggled,
+                    [quit, retry, work_anyway],
+                ))
+            }
             Error::ListsLoadFailed(storage_error) => Some(error::view(
                 palette,
                 "Could not load lists",
@@ -995,8 +1034,8 @@ impl App {
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
-                // Full Release (overlays/error): read-only and work-anyway
-                // buttons replace "Quit".
+                // Full Release (overlays/error): a read-only button replaces
+                // "Quit".
                 startup_error_buttons(),
             )),
         }
@@ -1445,8 +1484,9 @@ impl App {
     /// changed or when a save is already running.
     fn save_lists_task(&mut self) -> Task<Message> {
         // Full Release (app/mode): no save in read-only mode.
-        // Without changes, a save would only overwrite the presave copy with
-        // the same data.
+        // Without changes there is nothing to save: it would only overwrite
+        // the presave copy with the same data or, after "Work anyway", the
+        // unusable file with empty lists.
         if !self.dirty || self.save_in_progress {
             return Task::none();
         }
@@ -1536,6 +1576,23 @@ fn startup_error_buttons() -> [(&'static str, Variant, Message); 2] {
         ("Quit", Variant::Secondary, Message::QuitRequested),
         ("Retry", Variant::Primary, Message::ErrorRetryRequested),
     ]
+}
+
+/// Whether the dialog of a load that failed with `error` offers "Work anyway".
+/// Every variant is listed, so a new one does not compile without a decision.
+fn can_work_anyway(error: &StorageError) -> bool {
+    match error {
+        StorageError::Deserialization { .. } | StorageError::UnsupportedFormatVersion { .. } => {
+            true
+        }
+        // Not `Io`: the file may be fine and only unreadable for now. A later
+        // save would then take it as good, and after two saves of the empty
+        // lists it would be gone from `lists.json` and from the presave copy.
+        // The other two do not come from a load.
+        StorageError::Io { .. }
+        | StorageError::Serialization { .. }
+        | StorageError::DataDirectoryNotFound => false,
+    }
 }
 
 /// The technical detail of `error`, which the error dialog and the toast hide
@@ -1657,6 +1714,47 @@ mod tests {
             let message = press(letter, code, modifiers, repeat);
 
             assert!(message.is_none(), "{letter} {modifiers:?} {repeat}");
+        }
+    }
+
+    /// A parser error for the variants that hold one.
+    fn parser_error() -> serde_json::Error {
+        serde_json::from_str::<serde_json::Value>("Invalid JSON").unwrap_err()
+    }
+
+    #[test]
+    fn a_damaged_or_unsupported_file_allows_working_anyway() {
+        let errors = [
+            StorageError::Deserialization {
+                path: PathBuf::from("lists.json"),
+                source: parser_error(),
+            },
+            StorageError::UnsupportedFormatVersion {
+                path: PathBuf::from("lists.json"),
+                version_found: 7,
+            },
+        ];
+
+        for error in errors {
+            assert!(can_work_anyway(&error), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn other_errors_do_not_allow_working_anyway() {
+        let errors = [
+            StorageError::Io {
+                path: PathBuf::from("lists.json"),
+                source: io::Error::other("Permission denied"),
+            },
+            StorageError::Serialization {
+                source: parser_error(),
+            },
+            StorageError::DataDirectoryNotFound,
+        ];
+
+        for error in errors {
+            assert!(!can_work_anyway(&error), "{error:?}");
         }
     }
 
