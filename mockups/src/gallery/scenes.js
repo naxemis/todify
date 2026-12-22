@@ -364,6 +364,14 @@ const dataFolderError = errorOverlay({
   buttons: STARTUP_ERROR_BUTTONS,
 });
 
+// feat/read-only-mode will add a read-only button here.
+const lockError = errorOverlay({
+  title: 'Todify is already running',
+  message: 'Another Todify window is using your lists. Close it and retry, or quit.',
+  detail: `${DATA_DIR}todify.lock: locked by another instance`,
+  buttons: STARTUP_ERROR_BUTTONS,
+});
+
 const SAVE_ERROR_MESSAGE =
   'Your changes are still here. Retry now, or dismiss and keep working; the next save will try again.';
 const SAVE_ERROR_BUTTONS = [
@@ -580,6 +588,7 @@ const records = [
     loadErrorMvpLongPath,
   ),
   welcomeScene('welcome-data-folder-error', 'Welcome · data folder error', true, dataFolderError),
+  welcomeScene('welcome-lock-error', 'Welcome · lock error', true, lockError),
   homeScene('home', 'Home', typicalLists),
   homeScene('home-no-lists', 'Home · no lists', noLists),
   homeScene('home-read-only', 'Home · read-only', typicalLists, { readOnly: true }),
