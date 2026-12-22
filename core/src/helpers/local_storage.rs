@@ -4,6 +4,7 @@
 use crate::errors::storage_error::StorageError;
 use crate::helpers::load_outcome::LoadOutcome;
 use crate::managers::list_manager::ListManager;
+use chrono::Local;
 use dirs::data_dir;
 use serde::Serialize;
 use std::fs::File;
@@ -30,6 +31,8 @@ struct ListsFile<'manager> {
 /// - `lists.json` holds the current lists.
 /// - `presave_lists.json` holds the previous valid `lists.json`, copied before each save.
 /// - `startup_lists.json` holds a snapshot of the lists taken at application startup.
+/// - `lists.corrupt-<date>.json` holds a copy of a `lists.json` that could not be parsed,
+///   made before recovery replaces it. The date is the local time of the copy.
 ///
 /// Each write goes to a temporary file first and then replaces the target, so an
 /// interrupted write does not leave a partially written file behind.
@@ -45,6 +48,7 @@ pub struct LocalStorage {
     temp_presave_lists_path: PathBuf,
     startup_lists_path: PathBuf,
     temp_startup_lists_path: PathBuf,
+    temp_corrupt_lists_path: PathBuf,
 }
 
 impl LocalStorage {
@@ -95,8 +99,10 @@ impl LocalStorage {
     ///
     /// - If `lists.json` loads, returns [`LoadOutcome::Loaded`].
     /// - If a backup loads, it is written back to `lists.json` and
-    ///   [`LoadOutcome::Recovered`] is returned with the path of the backup. If that write
-    ///   fails, [`StorageError::Io`] is returned and `lists.json` keeps its previous content.
+    ///   [`LoadOutcome::Recovered`] is returned with the path of the backup. An existing
+    ///   `lists.json` is first copied to `lists.corrupt-<date>.json`. If the copy or the
+    ///   write fails, [`StorageError::Io`] is returned and `lists.json` keeps its previous
+    ///   content.
     /// - If no candidate exists, returns [`LoadOutcome::Missing`].
     /// - If candidates exist but cannot be parsed, returns the first
     ///   [`StorageError::Deserialization`] error.
@@ -119,6 +125,9 @@ impl LocalStorage {
                         return Ok(LoadOutcome::Loaded(manager));
                     }
 
+                    // Full Release (overlays/toast): feat/gui-toast will return the path of
+                    // the copy together with the recovery.
+                    self.keep_corrupt_lists()?;
                     self.write_lists(&manager, &self.temp_lists_path, &self.lists_path)?;
 
                     return Ok(LoadOutcome::Recovered(manager, path.to_path_buf()));
@@ -164,6 +173,7 @@ impl LocalStorage {
         let temp_presave_lists_path = app_directory.join("temp_presave_lists.json");
         let startup_lists_path = app_directory.join("startup_lists.json");
         let temp_startup_lists_path = app_directory.join("temp_startup_lists.json");
+        let temp_corrupt_lists_path = app_directory.join("temp_corrupt_lists.json");
 
         Self::create_directory(&app_directory)?;
 
@@ -175,6 +185,7 @@ impl LocalStorage {
             temp_presave_lists_path,
             startup_lists_path,
             temp_startup_lists_path,
+            temp_corrupt_lists_path,
         })
     }
 
@@ -295,6 +306,32 @@ impl LocalStorage {
         }
     }
 
+    /// Copies the current `lists.json` to `lists.corrupt-<date>.json`.
+    ///
+    /// The bytes are copied as they are, without parsing them. The date is the local time
+    /// in the `%Y-%m-%dT%H-%M-%S` format, which has no colons because Windows does not
+    /// allow them in file names. Nothing is copied if `lists.json` is missing.
+    ///
+    /// Returns [`StorageError::Io`] if the file cannot be read or copied.
+    // Full Release (core/local_storage/save): feat/work-anyway will reuse this before
+    // overwriting the file.
+    fn keep_corrupt_lists(&self) -> Result<(), StorageError> {
+        let Some(data) = Self::read_lists_bytes(&self.lists_path)? else {
+            return Ok(());
+        };
+
+        let date = Local::now().format("%Y-%m-%dT%H-%M-%S");
+        let corrupt_lists_path = self
+            .app_directory
+            .join(format!("lists.corrupt-{date}.json"));
+
+        self.replace_atomically(&data, &self.temp_corrupt_lists_path, &corrupt_lists_path)?;
+
+        Self::sync_app_directory(&self.app_directory);
+
+        Ok(())
+    }
+
     /// Parses lists data and checks its format version.
     ///
     /// Data without a `format_version` field is treated as version 1.
@@ -303,16 +340,23 @@ impl LocalStorage {
     /// match the list format, or [`StorageError::UnsupportedFormatVersion`] if the version
     /// differs from [`Self::FORMAT_VERSION`]. `path` is used only for the error.
     fn parse_lists_bytes(path: &Path, data: &[u8]) -> Result<ListManager, StorageError> {
-        let mut document: serde_json::Value = serde_json::from_slice(data)
-            .map_err(|source| StorageError::Deserialization { source })?;
+        let mut document: serde_json::Value =
+            serde_json::from_slice(data).map_err(|source| StorageError::Deserialization {
+                path: path.to_path_buf(),
+                source,
+            })?;
 
         let format_version = document
             .as_object_mut()
             .and_then(|map| map.remove("format_version"));
         let format_version = match format_version {
             None => 1,
-            Some(value) => serde_json::from_value::<u64>(value)
-                .map_err(|source| StorageError::Deserialization { source })?,
+            Some(value) => serde_json::from_value::<u64>(value).map_err(|source| {
+                StorageError::Deserialization {
+                    path: path.to_path_buf(),
+                    source,
+                }
+            })?,
         };
 
         if format_version != u64::from(Self::FORMAT_VERSION) {
@@ -322,8 +366,12 @@ impl LocalStorage {
             });
         };
 
-        let manager = serde_json::from_value::<ListManager>(document)
-            .map_err(|source| StorageError::Deserialization { source })?;
+        let manager = serde_json::from_value::<ListManager>(document).map_err(|source| {
+            StorageError::Deserialization {
+                path: path.to_path_buf(),
+                source,
+            }
+        })?;
 
         Ok(manager)
     }
@@ -395,6 +443,17 @@ mod tests {
         }
 
         manager
+    }
+
+    fn corrupt_copies(storage: &LocalStorage) -> Vec<PathBuf> {
+        std::fs::read_dir(&storage.app_directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                let name = path.file_name().unwrap().to_string_lossy();
+                name.starts_with("lists.corrupt-") && name.ends_with(".json")
+            })
+            .collect()
     }
 
     fn loaded_manager(outcome: LoadOutcome) -> ListManager {
@@ -510,7 +569,8 @@ mod tests {
             .to_string();
 
         match storage.load_lists() {
-            Err(StorageError::Deserialization { source }) => {
+            Err(StorageError::Deserialization { path, source }) => {
+                assert_eq!(path, storage.lists_path);
                 assert_eq!(source.to_string(), expected);
             }
             other => panic!("Expected Deserialization error, got {other:?}"),
@@ -650,6 +710,71 @@ mod tests {
         }
 
         assert_eq!(read_file(&storage.lists_path), corrupt_lists);
+    }
+
+    #[test]
+    fn recovery_keeps_a_copy_of_corrupt_lists_json() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let corrupt_lists = "Invalid JSON";
+        write_file(&storage.lists_path, corrupt_lists);
+        write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
+
+        recovered_manager(storage.load_lists().unwrap());
+
+        let copies = corrupt_copies(&storage);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(read_file(&copies[0]), corrupt_lists);
+        let written = read_manager(&storage.lists_path);
+        assert_eq!(written.get_by_id(0).unwrap().get_name(), "A");
+        assert!(!storage.temp_corrupt_lists_path.exists());
+    }
+
+    #[test]
+    fn recovery_makes_no_copy_when_lists_json_is_missing() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
+
+        recovered_manager(storage.load_lists().unwrap());
+
+        assert!(corrupt_copies(&storage).is_empty());
+    }
+
+    #[test]
+    fn recovery_returns_io_error_and_keeps_lists_json_when_copy_fails() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let corrupt_lists = "Invalid JSON";
+        write_file(&storage.lists_path, corrupt_lists);
+        write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
+        std::fs::create_dir(&storage.temp_corrupt_lists_path).unwrap();
+
+        match storage.load_lists() {
+            Err(StorageError::Io { path, .. }) => {
+                assert_eq!(path, storage.temp_corrupt_lists_path);
+            }
+            other => panic!("Expected Io error, got {other:?}"),
+        }
+
+        assert_eq!(read_file(&storage.lists_path), corrupt_lists);
+        assert!(corrupt_copies(&storage).is_empty());
+    }
+
+    #[test]
+    fn load_lists_makes_no_copy_when_all_candidates_are_corrupt() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let corrupt_lists = "Invalid JSON";
+        write_file(&storage.lists_path, corrupt_lists);
+        write_file(&storage.presave_lists_path, "Invalid JSON");
+        write_file(&storage.startup_lists_path, "Invalid JSON");
+
+        let result = storage.load_lists();
+
+        assert!(matches!(result, Err(StorageError::Deserialization { .. })));
+        assert_eq!(read_file(&storage.lists_path), corrupt_lists);
+        assert!(corrupt_copies(&storage).is_empty());
     }
 
     #[test]

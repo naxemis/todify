@@ -8,8 +8,11 @@ pub enum StorageError {
     Io { path: PathBuf, source: io::Error },
     /// Lists could not be serialized to JSON.
     Serialization { source: serde_json::Error },
-    /// Stored data is not valid JSON or does not match the expected list format.
-    Deserialization { source: serde_json::Error },
+    /// The file at `path` is not valid JSON or does not match the expected list format.
+    Deserialization {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
     /// The platform data directory could not be determined.
     DataDirectoryNotFound,
     /// The stored file uses a format version that this build cannot read.
