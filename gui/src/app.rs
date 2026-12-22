@@ -145,7 +145,8 @@ pub enum Screen {
 
 #[allow(dead_code)]
 enum Warning {
-    ListsRecovered(PathBuf),
+    /// Holds the copy of the unusable `lists.json`, if there was one.
+    ListsRecovered(Option<PathBuf>),
     StartupSnapshotFailed(Arc<StorageError>),
 }
 
@@ -369,10 +370,14 @@ impl App {
                     self.lists = Some(manager);
                     self.startup_snapshot_task(manager_clone)
                 }
-                LoadOutcome::Recovered(manager, path) => {
+                LoadOutcome::Recovered {
+                    manager,
+                    kept_corrupt,
+                    ..
+                } => {
                     let manager_clone = manager.clone();
                     self.lists = Some(manager);
-                    self.warnings.push(Warning::ListsRecovered(path));
+                    self.warnings.push(Warning::ListsRecovered(kept_corrupt));
                     self.startup_snapshot_task(manager_clone)
                 }
                 LoadOutcome::Missing => {

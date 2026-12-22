@@ -100,9 +100,9 @@ impl LocalStorage {
     /// - If `lists.json` loads, returns [`LoadOutcome::Loaded`].
     /// - If a backup loads, it is written back to `lists.json` and
     ///   [`LoadOutcome::Recovered`] is returned with the path of the backup. An existing
-    ///   `lists.json` is first copied to `lists.corrupt-<date>.json`. If the copy or the
-    ///   write fails, [`StorageError::Io`] is returned and `lists.json` keeps its previous
-    ///   content.
+    ///   `lists.json` is first copied to `lists.corrupt-<date>.json`, and the path of the
+    ///   copy is returned too. If the copy or the write fails, [`StorageError::Io`] is
+    ///   returned and `lists.json` keeps its previous content.
     /// - If no candidate exists, returns [`LoadOutcome::Missing`].
     /// - If candidates exist but cannot be parsed, returns the first
     ///   [`StorageError::Deserialization`] error.
@@ -125,12 +125,14 @@ impl LocalStorage {
                         return Ok(LoadOutcome::Loaded(manager));
                     }
 
-                    // Full Release (overlays/toast): feat/gui-toast will return the path of
-                    // the copy together with the recovery.
-                    self.keep_corrupt_lists()?;
+                    let kept_corrupt = self.keep_corrupt_lists()?;
                     self.write_lists(&manager, &self.temp_lists_path, &self.lists_path)?;
 
-                    return Ok(LoadOutcome::Recovered(manager, path.to_path_buf()));
+                    return Ok(LoadOutcome::Recovered {
+                        manager,
+                        source: path.to_path_buf(),
+                        kept_corrupt,
+                    });
                 }
                 Ok(None) => {}
                 Err(error @ StorageError::Deserialization { .. }) => {
@@ -306,18 +308,20 @@ impl LocalStorage {
         }
     }
 
-    /// Copies the current `lists.json` to `lists.corrupt-<date>.json`.
+    /// Copies the current `lists.json` to `lists.corrupt-<date>.json` and returns the path
+    /// of the copy.
     ///
     /// The bytes are copied as they are, without parsing them. The date is the local time
     /// in the `%Y-%m-%dT%H-%M-%S` format, which has no colons because Windows does not
-    /// allow them in file names. Nothing is copied if `lists.json` is missing.
+    /// allow them in file names. Nothing is copied and `None` is returned if `lists.json`
+    /// is missing.
     ///
     /// Returns [`StorageError::Io`] if the file cannot be read or copied.
     // Full Release (core/local_storage/save): feat/work-anyway will reuse this before
     // overwriting the file.
-    fn keep_corrupt_lists(&self) -> Result<(), StorageError> {
+    fn keep_corrupt_lists(&self) -> Result<Option<PathBuf>, StorageError> {
         let Some(data) = Self::read_lists_bytes(&self.lists_path)? else {
-            return Ok(());
+            return Ok(None);
         };
 
         let date = Local::now().format("%Y-%m-%dT%H-%M-%S");
@@ -329,7 +333,7 @@ impl LocalStorage {
 
         Self::sync_app_directory(&self.app_directory);
 
-        Ok(())
+        Ok(Some(corrupt_lists_path))
     }
 
     /// Parses lists data and checks its format version.
@@ -463,9 +467,13 @@ mod tests {
         }
     }
 
-    fn recovered_manager(outcome: LoadOutcome) -> (ListManager, PathBuf) {
+    fn recovered_manager(outcome: LoadOutcome) -> (ListManager, PathBuf, Option<PathBuf>) {
         match outcome {
-            LoadOutcome::Recovered(manager, source) => (manager, source),
+            LoadOutcome::Recovered {
+                manager,
+                source,
+                kept_corrupt,
+            } => (manager, source, kept_corrupt),
             other => panic!("Expected Recovered, got {other:?}"),
         }
     }
@@ -516,7 +524,7 @@ mod tests {
             &manager_with_lists(&["Presaved"]),
         );
 
-        let (manager, source) = recovered_manager(storage.load_lists().unwrap());
+        let (manager, source, _) = recovered_manager(storage.load_lists().unwrap());
 
         assert_eq!(source, storage.presave_lists_path);
         assert_eq!(manager.get_by_id(0).unwrap().get_name(), "Presaved");
@@ -532,7 +540,7 @@ mod tests {
             &manager_with_lists(&["Presaved"]),
         );
 
-        let (manager, source) = recovered_manager(storage.load_lists().unwrap());
+        let (manager, source, _) = recovered_manager(storage.load_lists().unwrap());
 
         assert_eq!(source, storage.presave_lists_path);
         assert_eq!(manager.get_by_id(0).unwrap().get_name(), "Presaved");
@@ -548,7 +556,7 @@ mod tests {
             .save_startup_snapshot(&manager_with_lists(&["From startup"]))
             .unwrap();
 
-        let (manager, source) = recovered_manager(storage.load_lists().unwrap());
+        let (manager, source, _) = recovered_manager(storage.load_lists().unwrap());
 
         assert_eq!(source, storage.startup_lists_path);
         assert_eq!(manager.get_by_id(0).unwrap().get_name(), "From startup");
@@ -644,7 +652,7 @@ mod tests {
         saved.remove(0);
         write_manager(&storage.presave_lists_path, &saved);
 
-        let (manager, source) = recovered_manager(storage.load_lists().unwrap());
+        let (manager, source, _) = recovered_manager(storage.load_lists().unwrap());
         assert_eq!(source, storage.presave_lists_path);
         assert_eq!(manager.get_by_id(1).unwrap().get_name(), "B");
 
@@ -661,7 +669,7 @@ mod tests {
         write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
         let presave_before = read_file(&storage.presave_lists_path);
 
-        let (_, source) = recovered_manager(storage.load_lists().unwrap());
+        let (_, source, _) = recovered_manager(storage.load_lists().unwrap());
         assert_eq!(source, storage.presave_lists_path);
 
         assert_eq!(read_file(&storage.presave_lists_path), presave_before);
@@ -674,7 +682,7 @@ mod tests {
         assert!(!storage.lists_path.exists());
         write_manager(&storage.startup_lists_path, &manager_with_lists(&["A"]));
 
-        let (_, source) = recovered_manager(storage.load_lists().unwrap());
+        let (_, source, _) = recovered_manager(storage.load_lists().unwrap());
         assert_eq!(source, storage.startup_lists_path);
 
         assert!(storage.lists_path.exists());
@@ -720,10 +728,11 @@ mod tests {
         write_file(&storage.lists_path, corrupt_lists);
         write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
 
-        recovered_manager(storage.load_lists().unwrap());
+        let (_, _, kept_corrupt) = recovered_manager(storage.load_lists().unwrap());
 
         let copies = corrupt_copies(&storage);
         assert_eq!(copies.len(), 1);
+        assert_eq!(kept_corrupt.as_ref(), Some(&copies[0]));
         assert_eq!(read_file(&copies[0]), corrupt_lists);
         let written = read_manager(&storage.lists_path);
         assert_eq!(written.get_by_id(0).unwrap().get_name(), "A");
@@ -736,8 +745,9 @@ mod tests {
         let storage = storage(&temp);
         write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
 
-        recovered_manager(storage.load_lists().unwrap());
+        let (_, _, kept_corrupt) = recovered_manager(storage.load_lists().unwrap());
 
+        assert_eq!(kept_corrupt, None);
         assert!(corrupt_copies(&storage).is_empty());
     }
 
