@@ -310,7 +310,8 @@ function renameList(name) {
   return listNameOverlay({ mode: 'rename', name });
 }
 
-// Full Release (overlays/error): these three buttons; the MVP has loadErrorMvp.
+// The target for feat/read-only-mode (overlays/error). Until then,
+// loadErrorWorkAnyway and loadErrorMvp apply.
 const loadError = errorOverlay({
   title: 'Could not load lists',
   message:
@@ -329,17 +330,30 @@ const STARTUP_ERROR_BUTTONS = [
   { id: 'retry', label: 'Retry', variant: 'primary' },
 ];
 
+// A damaged file or an unsupported format. A read error has no "Work anyway"
+// and uses loadErrorMvp.
+const loadErrorWorkAnyway = errorOverlay({
+  title: 'Could not load lists',
+  message:
+    'The lists file is damaged or has an unsupported format. Retry, quit and leave the file unchanged, or work anyway with empty lists. The next save will keep a copy of the file and overwrite it.',
+  detail: `${DATA_PATH}: expected value at line 1 column 1`,
+  buttons: [
+    ...STARTUP_ERROR_BUTTONS,
+    { id: 'work_anyway', label: 'Work anyway', variant: 'danger' },
+  ],
+});
+
 const loadErrorMvp = errorOverlay({
   title: 'Could not load lists',
   message:
     'The lists file is damaged or cannot be read. Retry, or quit and leave the file unchanged.',
-  detail: `${DATA_PATH}: expected value at line 1 column 1`,
+  detail: `${DATA_PATH}: Permission denied (os error 13)`,
   buttons: STARTUP_ERROR_BUTTONS,
 });
 
 const loadErrorMvpLongPath = errorOverlay({
   ...loadErrorMvp.props,
-  detail: `${LONG_DATA_PATH}: expected value at line 1 column 1`,
+  detail: `${LONG_DATA_PATH}: Permission denied (os error 13)`,
   detailExpanded: true,
 });
 
@@ -552,6 +566,12 @@ const records = [
   welcomeScene('welcome', 'Welcome', false),
   welcomeScene('welcome-loading', 'Welcome · loading', true),
   welcomeScene('welcome-load-error', 'Welcome · load error', true, loadError),
+  welcomeScene(
+    'welcome-load-error-work-anyway',
+    'Welcome · load error, work anyway',
+    true,
+    loadErrorWorkAnyway,
+  ),
   welcomeScene('welcome-load-error-mvp', 'Welcome · load error, MVP', true, loadErrorMvp),
   welcomeScene(
     'welcome-load-error-mvp-details',
