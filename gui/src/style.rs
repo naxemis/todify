@@ -22,7 +22,9 @@
 //! The mockups define only rest and hover, so a pressed widget looks like a
 //! hovered one, and a disabled widget looks like an active one.
 
-// No widget uses this module yet. Remove this once widgets use it.
+// Not used yet: the Settings screen's spacing, dropdown and theme choice
+// (`feat/gui-settings`) and `text::read_only` (`feat/read-only-mode`). Remove
+// this once both are in.
 #![allow(dead_code)]
 
 pub mod button;

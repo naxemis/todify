@@ -146,8 +146,8 @@ pub enum Message {
     ToastExpired(u64),
 }
 
-#[allow(dead_code)]
 pub enum Screen {
+    #[expect(dead_code, reason = "Nothing opens it until `feat/gui-welcome`")]
     Welcome,
     Home,
     List,
@@ -294,7 +294,6 @@ pub(crate) enum Drag {
     },
 }
 
-#[allow(dead_code)]
 pub struct App {
     /// `None` when the data folder could not be opened; every load tries to
     /// open it again.
