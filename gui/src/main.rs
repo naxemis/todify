@@ -2,15 +2,12 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/gui-toast
-// todo(overlays/toast): Show warnings as a toast that dismisses itself.
-// todo(app): Show one warning at a time; the next one appears after the current toast closes.
-// todo(core/local_storage/sync): Report a failed application directory sync as a warning instead of ignoring it.
-// todo(core/load_outcome): Return the path of the kept corrupt file with a recovery, so the toast can show it.
-
-// Branch: feat/gui-error-details (mockups first)
+// Branch: feat/gui-more-details (mockups first)
 // todo(overlays/error): Hide the technical detail of an error in a "More details" section, collapsed by default, that the user can expand.
 // todo(app): Keep whether that section is expanded; a new error starts collapsed.
+// todo(overlays/toast): Add the same "More details" section to the toast, for warnings that have a technical detail.
+// todo(app/warnings): Keep the cause of a failed startup snapshot and of a failed directory sync, so the toast can show it.
+// todo(app): Stop the toast timer while its section is expanded; a new toast starts collapsed.
 
 // Branch: feat/work-anyway
 // todo(core/local_storage/save): Before "work anyway" overwrites a lists.json that failed to load, keep it as a timestamped copy.
@@ -55,6 +52,9 @@
 // todo(app/errors): Localize error messages once a second language or repeated wording appears.
 // todo(app/errors): Keep a gui/locales/*.json catalog embedded with include_str!, and map StorageError to a key in one function.
 // todo(app/errors): Core holds no user-facing text; error variants keep data, not formatted strings.
+
+// Branch: chore/release-1.0.0 (last, before rc/1.0.0/rc-1)
+// todo(core, gui): Set the version to 1.0.0 in core/Cargo.toml and gui/Cargo.toml.
 
 use crate::app::App;
 

@@ -2,6 +2,7 @@
 // AGPL 3.0
 
 use crate::errors::storage_error::StorageError;
+use crate::helpers::directory_sync::DirectorySync;
 use crate::helpers::load_outcome::LoadOutcome;
 use crate::managers::list_manager::ListManager;
 use chrono::Local;
@@ -70,9 +71,12 @@ impl LocalStorage {
     ///
     /// The previous `lists.json` is first copied to `presave_lists.json` when it is valid.
     ///
+    /// Returns whether the application directory was synced after the write. A failed
+    /// sync is not an error, because `lists.json` has already been replaced.
+    ///
     /// Returns an error if the backup or the write fails. In that case `lists.json` keeps
     /// its previous content.
-    pub fn save_lists(&self, manager: &ListManager) -> Result<(), StorageError> {
+    pub fn save_lists(&self, manager: &ListManager) -> Result<DirectorySync, StorageError> {
         self.copy_lists_to_presave()?;
         self.write_lists(manager, &self.temp_lists_path, &self.lists_path)
     }
@@ -81,10 +85,16 @@ impl LocalStorage {
     ///
     /// `lists.json` and `presave_lists.json` are not changed.
     ///
+    /// Returns whether the application directory was synced after the write. A failed
+    /// sync is not an error, because `startup_lists.json` has already been replaced.
+    ///
     /// Returns [`StorageError::Serialization`] if the data cannot be serialized, or
     /// [`StorageError::Io`] if the file cannot be written. In that case
     /// `startup_lists.json` keeps its previous content.
-    pub fn save_startup_snapshot(&self, manager: &ListManager) -> Result<(), StorageError> {
+    pub fn save_startup_snapshot(
+        &self,
+        manager: &ListManager,
+    ) -> Result<DirectorySync, StorageError> {
         self.write_lists(
             manager,
             &self.temp_startup_lists_path,
@@ -100,9 +110,10 @@ impl LocalStorage {
     /// - If `lists.json` loads, returns [`LoadOutcome::Loaded`].
     /// - If a backup loads, it is written back to `lists.json` and
     ///   [`LoadOutcome::Recovered`] is returned with the path of the backup. An existing
-    ///   `lists.json` is first copied to `lists.corrupt-<date>.json`. If the copy or the
-    ///   write fails, [`StorageError::Io`] is returned and `lists.json` keeps its previous
-    ///   content.
+    ///   `lists.json` is first copied to `lists.corrupt-<date>.json`, and the path of the
+    ///   copy is returned too. If the copy or the write fails, [`StorageError::Io`] is
+    ///   returned and `lists.json` keeps its previous content. A failed directory sync
+    ///   after the copy or the write is not an error; the outcome reports it.
     /// - If no candidate exists, returns [`LoadOutcome::Missing`].
     /// - If candidates exist but cannot be parsed, returns the first
     ///   [`StorageError::Deserialization`] error.
@@ -125,12 +136,21 @@ impl LocalStorage {
                         return Ok(LoadOutcome::Loaded(manager));
                     }
 
-                    // Full Release (overlays/toast): feat/gui-toast will return the path of
-                    // the copy together with the recovery.
-                    self.keep_corrupt_lists()?;
-                    self.write_lists(&manager, &self.temp_lists_path, &self.lists_path)?;
+                    let kept_copy = self.keep_corrupt_lists()?;
+                    let write_sync =
+                        self.write_lists(&manager, &self.temp_lists_path, &self.lists_path)?;
 
-                    return Ok(LoadOutcome::Recovered(manager, path.to_path_buf()));
+                    let (kept_corrupt, directory_sync) = match kept_copy {
+                        Some((path, copy_sync)) => (Some(path), copy_sync.combine(write_sync)),
+                        None => (None, write_sync),
+                    };
+
+                    return Ok(LoadOutcome::Recovered {
+                        manager,
+                        source: path.to_path_buf(),
+                        kept_corrupt,
+                        directory_sync,
+                    });
                 }
                 Ok(None) => {}
                 Err(error @ StorageError::Deserialization { .. }) => {
@@ -191,19 +211,25 @@ impl LocalStorage {
 
     /// Syncs the application directory so that renamed files survive a crash.
     ///
-    /// Errors are ignored.
+    /// Returns [`DirectorySync::Failed`] if the directory cannot be opened or synced.
     #[cfg(unix)]
-    fn sync_app_directory(path: &Path) {
+    fn sync_app_directory(path: &Path) -> DirectorySync {
         let Ok(directory) = File::open(path) else {
-            return;
+            return DirectorySync::Failed;
         };
 
-        let _ = directory.sync_all();
+        match directory.sync_all() {
+            Ok(()) => DirectorySync::Done,
+            Err(_) => DirectorySync::Failed,
+        }
     }
 
-    /// Does nothing on platforms where directories cannot be synced.
+    /// Does nothing on platforms where directories cannot be synced, and returns
+    /// [`DirectorySync::Done`].
     #[cfg(not(unix))]
-    fn sync_app_directory(_path: &Path) {}
+    fn sync_app_directory(_path: &Path) -> DirectorySync {
+        DirectorySync::Done
+    }
 
     /// Writes `data` to `temp`, syncs it to disk, and renames it to `target`.
     ///
@@ -258,6 +284,8 @@ impl LocalStorage {
     /// application directory is synced. If writing fails, `target` keeps its previous
     /// content.
     ///
+    /// Returns the result of the directory sync. A failed sync is not an error.
+    ///
     /// Returns [`StorageError::Serialization`] if the data cannot be serialized, or
     /// [`StorageError::Io`] if the file cannot be written.
     fn write_lists(
@@ -265,7 +293,7 @@ impl LocalStorage {
         manager: &ListManager,
         temp: &Path,
         target: &Path,
-    ) -> Result<(), StorageError> {
+    ) -> Result<DirectorySync, StorageError> {
         let lists_file = ListsFile {
             format_version: Self::FORMAT_VERSION,
             list_manager: manager,
@@ -276,9 +304,7 @@ impl LocalStorage {
 
         self.replace_atomically(data.as_bytes(), temp, target)?;
 
-        Self::sync_app_directory(&self.app_directory);
-
-        Ok(())
+        Ok(Self::sync_app_directory(&self.app_directory))
     }
 
     /// Copies the current `lists.json` to `presave_lists.json`.
@@ -306,18 +332,20 @@ impl LocalStorage {
         }
     }
 
-    /// Copies the current `lists.json` to `lists.corrupt-<date>.json`.
+    /// Copies the current `lists.json` to `lists.corrupt-<date>.json` and returns the path
+    /// of the copy with the result of the directory sync after it.
     ///
     /// The bytes are copied as they are, without parsing them. The date is the local time
     /// in the `%Y-%m-%dT%H-%M-%S` format, which has no colons because Windows does not
-    /// allow them in file names. Nothing is copied if `lists.json` is missing.
+    /// allow them in file names. Nothing is copied and `None` is returned if `lists.json`
+    /// is missing.
     ///
     /// Returns [`StorageError::Io`] if the file cannot be read or copied.
     // Full Release (core/local_storage/save): feat/work-anyway will reuse this before
     // overwriting the file.
-    fn keep_corrupt_lists(&self) -> Result<(), StorageError> {
+    fn keep_corrupt_lists(&self) -> Result<Option<(PathBuf, DirectorySync)>, StorageError> {
         let Some(data) = Self::read_lists_bytes(&self.lists_path)? else {
-            return Ok(());
+            return Ok(None);
         };
 
         let date = Local::now().format("%Y-%m-%dT%H-%M-%S");
@@ -327,9 +355,9 @@ impl LocalStorage {
 
         self.replace_atomically(&data, &self.temp_corrupt_lists_path, &corrupt_lists_path)?;
 
-        Self::sync_app_directory(&self.app_directory);
+        let directory_sync = Self::sync_app_directory(&self.app_directory);
 
-        Ok(())
+        Ok(Some((corrupt_lists_path, directory_sync)))
     }
 
     /// Parses lists data and checks its format version.
@@ -463,11 +491,36 @@ mod tests {
         }
     }
 
-    fn recovered_manager(outcome: LoadOutcome) -> (ListManager, PathBuf) {
+    fn recovered_manager(outcome: LoadOutcome) -> (ListManager, PathBuf, Option<PathBuf>) {
         match outcome {
-            LoadOutcome::Recovered(manager, source) => (manager, source),
+            LoadOutcome::Recovered {
+                manager,
+                source,
+                kept_corrupt,
+                ..
+            } => (manager, source, kept_corrupt),
             other => panic!("Expected Recovered, got {other:?}"),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_app_directory_is_done_for_an_existing_directory() {
+        let temp = TempDir::new().unwrap();
+
+        let directory_sync = LocalStorage::sync_app_directory(temp.path());
+
+        assert_eq!(directory_sync, DirectorySync::Done);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_app_directory_fails_for_a_missing_directory() {
+        let temp = TempDir::new().unwrap();
+
+        let directory_sync = LocalStorage::sync_app_directory(&temp.path().join("missing"));
+
+        assert_eq!(directory_sync, DirectorySync::Failed);
     }
 
     #[test]
@@ -516,7 +569,7 @@ mod tests {
             &manager_with_lists(&["Presaved"]),
         );
 
-        let (manager, source) = recovered_manager(storage.load_lists().unwrap());
+        let (manager, source, _) = recovered_manager(storage.load_lists().unwrap());
 
         assert_eq!(source, storage.presave_lists_path);
         assert_eq!(manager.get_by_id(0).unwrap().get_name(), "Presaved");
@@ -532,7 +585,7 @@ mod tests {
             &manager_with_lists(&["Presaved"]),
         );
 
-        let (manager, source) = recovered_manager(storage.load_lists().unwrap());
+        let (manager, source, _) = recovered_manager(storage.load_lists().unwrap());
 
         assert_eq!(source, storage.presave_lists_path);
         assert_eq!(manager.get_by_id(0).unwrap().get_name(), "Presaved");
@@ -548,7 +601,7 @@ mod tests {
             .save_startup_snapshot(&manager_with_lists(&["From startup"]))
             .unwrap();
 
-        let (manager, source) = recovered_manager(storage.load_lists().unwrap());
+        let (manager, source, _) = recovered_manager(storage.load_lists().unwrap());
 
         assert_eq!(source, storage.startup_lists_path);
         assert_eq!(manager.get_by_id(0).unwrap().get_name(), "From startup");
@@ -644,7 +697,7 @@ mod tests {
         saved.remove(0);
         write_manager(&storage.presave_lists_path, &saved);
 
-        let (manager, source) = recovered_manager(storage.load_lists().unwrap());
+        let (manager, source, _) = recovered_manager(storage.load_lists().unwrap());
         assert_eq!(source, storage.presave_lists_path);
         assert_eq!(manager.get_by_id(1).unwrap().get_name(), "B");
 
@@ -661,7 +714,7 @@ mod tests {
         write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
         let presave_before = read_file(&storage.presave_lists_path);
 
-        let (_, source) = recovered_manager(storage.load_lists().unwrap());
+        let (_, source, _) = recovered_manager(storage.load_lists().unwrap());
         assert_eq!(source, storage.presave_lists_path);
 
         assert_eq!(read_file(&storage.presave_lists_path), presave_before);
@@ -674,7 +727,7 @@ mod tests {
         assert!(!storage.lists_path.exists());
         write_manager(&storage.startup_lists_path, &manager_with_lists(&["A"]));
 
-        let (_, source) = recovered_manager(storage.load_lists().unwrap());
+        let (_, source, _) = recovered_manager(storage.load_lists().unwrap());
         assert_eq!(source, storage.startup_lists_path);
 
         assert!(storage.lists_path.exists());
@@ -720,10 +773,11 @@ mod tests {
         write_file(&storage.lists_path, corrupt_lists);
         write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
 
-        recovered_manager(storage.load_lists().unwrap());
+        let (_, _, kept_corrupt) = recovered_manager(storage.load_lists().unwrap());
 
         let copies = corrupt_copies(&storage);
         assert_eq!(copies.len(), 1);
+        assert_eq!(kept_corrupt.as_ref(), Some(&copies[0]));
         assert_eq!(read_file(&copies[0]), corrupt_lists);
         let written = read_manager(&storage.lists_path);
         assert_eq!(written.get_by_id(0).unwrap().get_name(), "A");
@@ -736,8 +790,9 @@ mod tests {
         let storage = storage(&temp);
         write_manager(&storage.presave_lists_path, &manager_with_lists(&["A"]));
 
-        recovered_manager(storage.load_lists().unwrap());
+        let (_, _, kept_corrupt) = recovered_manager(storage.load_lists().unwrap());
 
+        assert_eq!(kept_corrupt, None);
         assert!(corrupt_copies(&storage).is_empty());
     }
 

@@ -3,7 +3,7 @@
 
 //! The shared button with a text label, from `mockups/src/widgets/Button.vue`.
 
-use iced::widget::{button, text};
+use iced::widget::{Text, button, text};
 use iced::{Element, Length};
 
 use crate::style::{self, Palette};
@@ -32,14 +32,9 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     fill: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    let label = text(label)
-        .size(style::FONT_SIZE_BODY)
-        .line_height(text::LineHeight::Relative(style::LINE_HEIGHT))
-        .wrapping(text::Wrapping::None);
-
     let width = if fill { Length::Fill } else { Length::Shrink };
 
-    button(label)
+    button(label_text(label))
         .width(width)
         .padding([style::BUTTON_PADDING_Y, style::BUTTON_PADDING_X])
         .style(move |_theme, status| match variant {
@@ -50,4 +45,25 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         })
         .on_press(on_press)
         .into()
+}
+
+/// A secondary button without padding: its label is a plain line of text.
+pub(crate) fn compact<'a, Message: Clone + 'a>(
+    palette: Palette,
+    label: &'a str,
+    on_press: Message,
+) -> Element<'a, Message> {
+    button(label_text(label))
+        .padding(0)
+        .style(move |_theme, status| style::button::secondary(palette, status))
+        .on_press(on_press)
+        .into()
+}
+
+/// The label of a button: one line that never wraps.
+fn label_text(label: &str) -> Text<'_> {
+    text(label)
+        .size(style::FONT_SIZE_BODY)
+        .line_height(text::LineHeight::Relative(style::LINE_HEIGHT))
+        .wrapping(text::Wrapping::None)
 }

@@ -1,36 +1,43 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
+mod warnings;
+
 use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
 use iced::{
     Element, Event, Length, Point, Subscription, Task, Vector, event, keyboard, mouse, touch,
     window,
 };
 use std::cmp::Ordering;
-use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use todify_core::errors::storage_error::StorageError;
+use todify_core::helpers::directory_sync::DirectorySync;
 use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 
 use crate::overlays::{
-    card_form, column_name, confirm, context_menu, error, list_name, unsaved_changes,
+    card_form, column_name, confirm, context_menu, error, list_name, toast, unsaved_changes,
 };
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
+use warnings::{Warning, WarningQueue};
+
+/// How long a toast stays before it closes itself.
+const TOAST_DURATION: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub enum Message {
     /// The lists were read from disk, at startup or on a retry.
     ListsLoaded(Result<LoadOutcome, Arc<StorageError>>),
     /// The startup snapshot of the loaded lists was written.
-    StartupSnapshotSaved(Result<(), Arc<StorageError>>),
+    StartupSnapshotSaved(Result<DirectorySync, Arc<StorageError>>),
     /// The user pressed Ctrl+S, or Cmd+S on macOS.
     SaveRequested,
     /// A save of the lists ended.
-    ListsSaved(Result<(), Arc<StorageError>>),
+    ListsSaved(Result<DirectorySync, Arc<StorageError>>),
     /// The user asked to close the window; holds its ID.
     CloseRequested(window::Id),
     /// The user closed the question about unsaved changes; the window stays.
@@ -133,20 +140,18 @@ pub enum Message {
     /// The user released the left mouse button or lifted a finger, anywhere:
     /// also outside the window after a press inside it.
     DragReleased,
+    /// The user clicked "×" on the toast.
+    ToastDismissed,
+    /// The time of a toast ran out; holds the number of that toast.
+    ToastExpired(u64),
 }
 
-#[allow(dead_code)]
 pub enum Screen {
+    #[expect(dead_code, reason = "Nothing opens it until `feat/gui-welcome`")]
     Welcome,
     Home,
     List,
     Settings,
-}
-
-#[allow(dead_code)]
-enum Warning {
-    ListsRecovered(PathBuf),
-    StartupSnapshotFailed(Arc<StorageError>),
 }
 
 enum Error {
@@ -289,7 +294,6 @@ pub(crate) enum Drag {
     },
 }
 
-#[allow(dead_code)]
 pub struct App {
     /// `None` when the data folder could not be opened; every load tries to
     /// open it again.
@@ -306,7 +310,8 @@ pub struct App {
     pending_close: Option<window::Id>,
     /// The question about unsaved changes, when it is open.
     close_question: Option<CloseQuestion>,
-    warnings: Vec<Warning>,
+    /// The warnings for the toast, the visible one first.
+    warnings: WarningQueue,
     current_error: Option<Error>,
     /// The ID of the list shown on the List screen. It lives here, not in
     /// `Screen::List`, so it survives going to another screen and back.
@@ -343,7 +348,7 @@ impl App {
             save_in_progress: false,
             pending_close: None,
             close_question: None,
-            warnings: Vec::new(),
+            warnings: WarningQueue::default(),
             current_error: None,
             selected_list: None,
             theme: ThemeId::default(),
@@ -369,10 +374,16 @@ impl App {
                     self.lists = Some(manager);
                     self.startup_snapshot_task(manager_clone)
                 }
-                LoadOutcome::Recovered(manager, path) => {
+                LoadOutcome::Recovered {
+                    manager,
+                    kept_corrupt,
+                    directory_sync,
+                    ..
+                } => {
                     let manager_clone = manager.clone();
                     self.lists = Some(manager);
-                    self.warnings.push(Warning::ListsRecovered(path));
+                    self.warnings.push(Warning::ListsRecovered(kept_corrupt));
+                    self.warn_on_failed_sync(directory_sync);
                     self.startup_snapshot_task(manager_clone)
                 }
                 LoadOutcome::Missing => {
@@ -388,14 +399,18 @@ impl App {
 
                 Task::none()
             }
-            Message::StartupSnapshotSaved(Ok(())) => Task::none(),
-            Message::StartupSnapshotSaved(Err(error)) => {
-                self.warnings.push(Warning::StartupSnapshotFailed(error));
+            Message::StartupSnapshotSaved(Ok(directory_sync)) => {
+                self.warn_on_failed_sync(directory_sync);
+                Task::none()
+            }
+            Message::StartupSnapshotSaved(Err(_)) => {
+                self.warnings.push(Warning::StartupSnapshotFailed);
                 Task::none()
             }
             Message::SaveRequested => self.save_lists_task(),
-            Message::ListsSaved(Ok(())) => {
+            Message::ListsSaved(Ok(directory_sync)) => {
                 self.save_in_progress = false;
+                self.warn_on_failed_sync(directory_sync);
 
                 if matches!(self.current_error, Some(Error::ListsSaveFailed(_))) {
                     self.current_error = None;
@@ -689,6 +704,14 @@ impl App {
                 self.finish_drag();
                 Task::none()
             }
+            Message::ToastDismissed => {
+                self.warnings.dismiss();
+                Task::none()
+            }
+            Message::ToastExpired(number) => {
+                self.warnings.expire(number);
+                Task::none()
+            }
         }
     }
 
@@ -707,16 +730,27 @@ impl App {
         title.to_owned()
     }
 
-    /// The events that no widget reports: the release that ends a drag, the
-    /// keyboard shortcuts and the request to close the window. A release comes
-    /// from here, not from a `mouse_area`, which stays silent when the cursor
-    /// is outside it, also outside the window. It listens without a drag too:
-    /// a quick click can press and release before a new subscription starts.
+    /// The timer of the visible toast and the events that no widget reports:
+    /// the release that ends a drag, the keyboard shortcuts and the request to
+    /// close the window. A release comes from here, not from a `mouse_area`,
+    /// which stays silent when the cursor is outside it, also outside the
+    /// window. It listens without a drag too: a quick click can press and
+    /// release before a new subscription starts.
     pub fn subscription(&self) -> Subscription<Message> {
+        // The number is part of the identity of the timer: a new toast starts a
+        // new timer with the full time, and the timer of a closed one stops.
+        let toast_timer = match self.warnings.toast_number() {
+            Some(number) => iced::time::every(TOAST_DURATION)
+                .with(number)
+                .map(|(number, _)| Message::ToastExpired(number)),
+            None => Subscription::none(),
+        };
+
         Subscription::batch([
             event::listen_with(release_message),
             event::listen_with(shortcut_message),
             window::close_requests().map(Message::CloseRequested),
+            toast_timer,
         ])
     }
 
@@ -738,7 +772,7 @@ impl App {
             .into()
     }
 
-    /// The current screen with the open menu and dialogs over it.
+    /// The current screen with the toast, the open menu and dialogs over it.
     fn window_content<'a>(&'a self, lists: &'a ListManager) -> Element<'a, Message> {
         let palette = self.theme.palette();
 
@@ -749,9 +783,23 @@ impl App {
             Screen::Settings => settings::view(palette),
         };
 
+        // The toast is under the menu and the dialogs, so it never covers their
+        // buttons. Its layer is there without a toast too: `stack` matches the
+        // state of the layers by their index, so a toast that expires would
+        // move an open form and take the focus from its input.
+        let toast = match self.warnings.current() {
+            Some(warning) => {
+                let (title, message) = warning.text();
+                toast::view(palette, title, message, Message::ToastDismissed)
+            }
+            None => space().into(),
+        };
+
         // The stack is there without a menu too: a different root widget would
         // reset the state of the screen, such as the scroll of the sidebar.
-        let mut layers = stack![screen].width(Length::Fill).height(Length::Fill);
+        let mut layers = stack![screen, toast]
+            .width(Length::Fill)
+            .height(Length::Fill);
 
         if let Some(menu) = &self.context_menu {
             let items = match menu.target {
@@ -1276,6 +1324,13 @@ impl App {
         }
     }
 
+    /// Adds a warning when the data folder could not be synced after a write.
+    fn warn_on_failed_sync(&mut self, directory_sync: DirectorySync) {
+        if directory_sync == DirectorySync::Failed {
+            self.warnings.push(Warning::DirectorySyncFailed);
+        }
+    }
+
     /// Starts reading the lists from disk in the background, at startup and on
     /// a retry. Opens the storage first when there is none; if that fails, sets
     /// the error and starts nothing. When the load fails, `lists.json` keeps its
@@ -1496,6 +1551,7 @@ mod tests {
     use iced::keyboard::key::{Code, Physical};
     use iced::keyboard::{Key, Location, Modifiers};
     use std::io;
+    use std::path::PathBuf;
 
     /// The message for a press of the key `code` that types `letter`.
     fn press(letter: &str, code: Code, modifiers: Modifiers, repeat: bool) -> Option<Message> {

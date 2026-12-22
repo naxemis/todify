@@ -47,7 +47,7 @@ The author chose the color palettes and decided how each part should look and be
 - [ ] Read-only mode and working with a corrupt lists file
 - [ ] Autosave after a period of inactivity
 - [ ] Single-instance lock
-- [ ] Warnings shown as toasts
+- [x] Warnings shown as toasts
 - [ ] Localized error messages
 
 ## Requirements
@@ -98,13 +98,13 @@ Before opening a pull request, make sure that formatting, tests and Clippy check
 To test it locally, run:
 
 ```bash
-bash ./.github/scripts/check.sh
+bash ./.scripts/check.rust.sh
 ```
 
 To automatically format the code and apply available Clippy fixes, run:
 
 ```bash
-bash ./.github/scripts/fix.sh
+bash ./.scripts/fix.rust.sh
 ```
 
 ## Contributing
