@@ -58,6 +58,8 @@ fn allowed_in_read_only(message: &Message) -> bool {
         // every way to a save is stopped in one place.
         Message::ListsLoaded(_)
         | Message::StartupSnapshotSaved(_)
+        | Message::RefreshRequested
+        | Message::ListsRefreshed(_)
         | Message::SaveRequested
         | Message::ListsSaved(_)
         | Message::CloseRequested(_)
@@ -91,6 +93,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
 mod tests {
     use super::*;
     use iced::widget::text_editor;
+    use todify_core::helpers::load_outcome::LoadOutcome;
 
     /// Every message that read-only mode stops.
     fn blocked_messages() -> Vec<Message> {
@@ -140,6 +143,8 @@ mod tests {
         let messages = [
             Message::ListSelected(1),
             Message::HomeOpened,
+            Message::RefreshRequested,
+            Message::ListsRefreshed(Ok(LoadOutcome::Missing)),
             Message::SaveRequested,
             Message::ErrorRetryRequested,
             Message::QuitRequested,
