@@ -2,12 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/single-instance-lock
-// todo(core/storage_error/lock): Add a variant for a lock held by another instance, separate from I/O errors.
-// todo(core/local_storage/lock): Hold an exclusive lock on todify.lock for the lifetime of LocalStorage (not on lists.json, which save replaces by rename).
-// todo(core/local_storage/tests): Add lock tests.
-// todo(overlays/error): Add a lock error variant with retry and quit buttons.
-
 // Branch: feat/read-only-mode
 // todo(core/local_storage): Open the storage without the lock for reading only; a recovery then writes nothing.
 // todo(app/mode): Add a working mode (normal or read-only); every save path checks it before writing, also the startup snapshot.
