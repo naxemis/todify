@@ -38,13 +38,16 @@ struct ListsFile<'manager> {
 ///   or has an unsupported format version, made before recovery or a save overwrites it.
 ///   The date is the local time of the copy.
 /// - `todify.lock` is an empty file. An exclusive lock on it is held as long as the
-///   storage exists, so only one instance at a time can use the directory. It is never
-///   deleted: on Unix, deleting it would let two instances lock two different files with
-///   the same name. The lock is not on `lists.json`, because a save replaces that file by
-///   renaming another one over it.
+///   storage exists, so only one instance at a time can write to the directory. It is
+///   never deleted: on Unix, deleting it would let two instances lock two different files
+///   with the same name. The lock is not on `lists.json`, because a save replaces that
+///   file by renaming another one over it.
 ///
 /// Each write goes to a temporary file first and then replaces the target, so an
 /// interrupted write does not leave a partially written file behind.
+///
+/// [`Self::load_lists_read_only`] reads the lists without the lock and without creating a
+/// storage. It writes nothing, so a backup it loads is not written back to `lists.json`.
 ///
 /// Lists are only serialized through this struct. When reading, the JSON is first
 /// parsed as a `serde_json::Value` so that `format_version` can be checked before the
@@ -65,6 +68,12 @@ pub struct LocalStorage {
 impl LocalStorage {
     /// Format version written to the lists files. Only this version can be loaded.
     pub const FORMAT_VERSION: u16 = 1;
+
+    /// Subdirectory of the data directory that holds all the files.
+    const APP_DIRECTORY_NAME: &str = "todify";
+    const LISTS_FILE_NAME: &str = "lists.json";
+    const PRESAVE_LISTS_FILE_NAME: &str = "presave_lists.json";
+    const STARTUP_LISTS_FILE_NAME: &str = "startup_lists.json";
 
     /// Creates storage in the platform data directory.
     ///
@@ -145,37 +154,94 @@ impl LocalStorage {
     /// Other errors, such as I/O errors or unsupported format versions, are returned
     /// immediately without trying the remaining candidates.
     pub fn load_lists(&self) -> Result<LoadOutcome, StorageError> {
+        let Some((manager, source)) = Self::read_first_candidate(&self.app_directory)? else {
+            return Ok(LoadOutcome::Missing);
+        };
+
+        if source == self.lists_path {
+            return Ok(LoadOutcome::Loaded(manager));
+        }
+
+        let kept_copy = self.keep_corrupt_lists()?;
+        let write_sync = self.write_lists(&manager, &self.temp_lists_path, &self.lists_path)?;
+
+        let (kept_corrupt, directory_sync) = match kept_copy {
+            Some((path, copy_sync)) => (Some(path), copy_sync.combine(write_sync)),
+            None => (None, write_sync),
+        };
+
+        Ok(LoadOutcome::Recovered {
+            manager,
+            source,
+            kept_corrupt,
+            directory_sync,
+        })
+    }
+
+    /// Loads the lists without the lock and without writing anything.
+    ///
+    /// This is for showing the lists while another instance holds the lock. No storage is
+    /// created, so there is nothing to save with. Neither the `todify` directory nor
+    /// `todify.lock` is created or opened.
+    ///
+    /// The candidates and their errors are the same as in [`Self::load_lists`]. A loaded
+    /// backup is returned as [`LoadOutcome::Recovered`] but is not written back to
+    /// `lists.json`, so `kept_corrupt` is `None` and `directory_sync` is
+    /// [`DirectorySync::Done`].
+    ///
+    /// Returns [`StorageError::DataDirectoryNotFound`] if the data directory cannot be
+    /// determined.
+    pub fn load_lists_read_only() -> Result<LoadOutcome, StorageError> {
+        let data_directory = data_dir().ok_or(StorageError::DataDirectoryNotFound)?;
+        Self::load_lists_read_only_from(&data_directory)
+    }
+
+    /// Does the work of [`Self::load_lists_read_only`] in the `todify` subdirectory of
+    /// `data_directory`. This lets tests run against a temporary directory.
+    fn load_lists_read_only_from(data_directory: &Path) -> Result<LoadOutcome, StorageError> {
+        let app_directory = data_directory.join(Self::APP_DIRECTORY_NAME);
+
+        let Some((manager, source)) = Self::read_first_candidate(&app_directory)? else {
+            return Ok(LoadOutcome::Missing);
+        };
+
+        if source == app_directory.join(Self::LISTS_FILE_NAME) {
+            return Ok(LoadOutcome::Loaded(manager));
+        }
+
+        Ok(LoadOutcome::Recovered {
+            manager,
+            source,
+            kept_corrupt: None,
+            // Nothing was written, so there is no sync that could fail.
+            directory_sync: DirectorySync::Done,
+        })
+    }
+
+    /// Reads the first usable lists file in `app_directory` and returns it with its path.
+    ///
+    /// Candidates are tried in this order: `lists.json`, `presave_lists.json`, and
+    /// `startup_lists.json`. Nothing is written.
+    ///
+    /// Returns `Ok(None)` if no candidate exists, or the first
+    /// [`StorageError::Deserialization`] error if candidates exist but none can be parsed.
+    /// Other errors are returned immediately without trying the remaining candidates.
+    fn read_first_candidate(
+        app_directory: &Path,
+    ) -> Result<Option<(ListManager, PathBuf)>, StorageError> {
         let mut first_error: Option<StorageError> = None;
 
         let candidates = [
-            &self.lists_path,
-            &self.presave_lists_path,
-            &self.startup_lists_path,
+            Self::LISTS_FILE_NAME,
+            Self::PRESAVE_LISTS_FILE_NAME,
+            Self::STARTUP_LISTS_FILE_NAME,
         ];
 
-        for path in candidates {
-            match Self::read_lists_file(path) {
-                Ok(Some(manager)) => {
-                    if path == &self.lists_path {
-                        return Ok(LoadOutcome::Loaded(manager));
-                    }
+        for file_name in candidates {
+            let path = app_directory.join(file_name);
 
-                    let kept_copy = self.keep_corrupt_lists()?;
-                    let write_sync =
-                        self.write_lists(&manager, &self.temp_lists_path, &self.lists_path)?;
-
-                    let (kept_corrupt, directory_sync) = match kept_copy {
-                        Some((path, copy_sync)) => (Some(path), copy_sync.combine(write_sync)),
-                        None => (None, write_sync),
-                    };
-
-                    return Ok(LoadOutcome::Recovered {
-                        manager,
-                        source: path.to_path_buf(),
-                        kept_corrupt,
-                        directory_sync,
-                    });
-                }
+            match Self::read_lists_file(&path) {
+                Ok(Some(manager)) => return Ok(Some((manager, path))),
                 Ok(None) => {}
                 Err(error @ StorageError::Deserialization { .. }) => {
                     first_error.get_or_insert(error);
@@ -187,7 +253,7 @@ impl LocalStorage {
         }
 
         match first_error {
-            None => Ok(LoadOutcome::Missing),
+            None => Ok(None),
             Some(first_error) => Err(first_error),
         }
     }
@@ -246,18 +312,16 @@ impl LocalStorage {
     /// or [`StorageError::Io`] if the directory cannot be created or `todify.lock` cannot
     /// be opened or locked.
     fn with_data_directory(data_directory: PathBuf) -> Result<Self, StorageError> {
-        let app_directory = data_directory.join("todify");
-        let lists_path = app_directory.join("lists.json");
+        let app_directory = data_directory.join(Self::APP_DIRECTORY_NAME);
+        let lists_path = app_directory.join(Self::LISTS_FILE_NAME);
         let temp_lists_path = app_directory.join("temp_lists.json");
-        let presave_lists_path = app_directory.join("presave_lists.json");
+        let presave_lists_path = app_directory.join(Self::PRESAVE_LISTS_FILE_NAME);
         let temp_presave_lists_path = app_directory.join("temp_presave_lists.json");
-        let startup_lists_path = app_directory.join("startup_lists.json");
+        let startup_lists_path = app_directory.join(Self::STARTUP_LISTS_FILE_NAME);
         let temp_startup_lists_path = app_directory.join("temp_startup_lists.json");
         let temp_corrupt_lists_path = app_directory.join("temp_corrupt_lists.json");
 
         Self::create_directory(&app_directory)?;
-        // Full Release (core/local_storage): read-only mode opens the storage without
-        // this lock.
         let lock_file = Self::lock_file(&app_directory.join("todify.lock"))?;
 
         Ok(Self {
@@ -510,6 +574,8 @@ impl LocalStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+    use std::ffi::OsString;
     use tempfile::TempDir;
 
     fn storage(temp: &TempDir) -> LocalStorage {
@@ -572,6 +638,24 @@ mod tests {
             } => (manager, source, kept_corrupt),
             other => panic!("Expected Recovered, got {other:?}"),
         }
+    }
+
+    /// Creates the `todify` directory without a storage, so nothing is locked.
+    fn create_app_directory(temp: &TempDir) -> PathBuf {
+        let app_directory = temp.path().join("todify");
+        std::fs::create_dir(&app_directory).unwrap();
+        app_directory
+    }
+
+    /// The name and content of every file in `directory`.
+    fn directory_contents(directory: &Path) -> BTreeMap<OsString, Vec<u8>> {
+        std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (entry.file_name(), std::fs::read(entry.path()).unwrap())
+            })
+            .collect()
     }
 
     #[cfg(unix)]
@@ -972,6 +1056,112 @@ mod tests {
         assert!(matches!(result, Err(StorageError::Deserialization { .. })));
         assert_eq!(read_file(&storage.lists_path), corrupt_lists);
         assert!(corrupt_copies(&storage).is_empty());
+    }
+
+    #[test]
+    fn read_only_load_works_while_another_storage_holds_the_lock() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        write_manager(&storage.lists_path, &manager_with_lists(&["A"]));
+
+        let outcome = LocalStorage::load_lists_read_only_from(temp.path()).unwrap();
+
+        let manager = loaded_manager(outcome);
+        assert_eq!(manager.get_by_id(0).unwrap().get_name(), "A");
+    }
+
+    #[test]
+    fn read_only_recovery_from_presave_does_not_change_the_directory() {
+        let temp = TempDir::new().unwrap();
+        let app_directory = create_app_directory(&temp);
+        let presave_path = app_directory.join("presave_lists.json");
+        write_file(&app_directory.join("lists.json"), "Invalid JSON");
+        write_manager(&presave_path, &manager_with_lists(&["Presaved"]));
+        let contents_before = directory_contents(&app_directory);
+
+        match LocalStorage::load_lists_read_only_from(temp.path()).unwrap() {
+            LoadOutcome::Recovered {
+                manager,
+                source,
+                kept_corrupt,
+                directory_sync,
+            } => {
+                assert_eq!(manager.get_by_id(0).unwrap().get_name(), "Presaved");
+                assert_eq!(source, presave_path);
+                assert_eq!(kept_corrupt, None);
+                assert!(matches!(directory_sync, DirectorySync::Done));
+            }
+            other => panic!("Expected Recovered, got {other:?}"),
+        }
+
+        assert_eq!(directory_contents(&app_directory), contents_before);
+    }
+
+    #[test]
+    fn read_only_recovery_from_startup_does_not_change_the_directory() {
+        let temp = TempDir::new().unwrap();
+        let app_directory = create_app_directory(&temp);
+        let startup_path = app_directory.join("startup_lists.json");
+        write_manager(&startup_path, &manager_with_lists(&["From startup"]));
+        let contents_before = directory_contents(&app_directory);
+
+        let outcome = LocalStorage::load_lists_read_only_from(temp.path()).unwrap();
+
+        let (manager, source, _) = recovered_manager(outcome);
+        assert_eq!(manager.get_by_id(0).unwrap().get_name(), "From startup");
+        assert_eq!(source, startup_path);
+        assert_eq!(directory_contents(&app_directory), contents_before);
+    }
+
+    #[test]
+    fn read_only_load_returns_missing_and_does_not_create_the_directory() {
+        let temp = TempDir::new().unwrap();
+
+        let outcome = LocalStorage::load_lists_read_only_from(temp.path()).unwrap();
+
+        assert!(matches!(outcome, LoadOutcome::Missing));
+        assert!(!temp.path().join("todify").exists());
+    }
+
+    #[test]
+    fn read_only_load_returns_first_deserialization_error_when_all_candidates_are_corrupt() {
+        let temp = TempDir::new().unwrap();
+        let app_directory = create_app_directory(&temp);
+        let lists_path = app_directory.join("lists.json");
+        write_file(&lists_path, "Invalid JSON");
+        write_file(&app_directory.join("presave_lists.json"), "[]");
+        write_file(&app_directory.join("startup_lists.json"), "{}");
+
+        match LocalStorage::load_lists_read_only_from(temp.path()) {
+            Err(StorageError::Deserialization { path, .. }) => assert_eq!(path, lists_path),
+            other => panic!("Expected Deserialization error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn read_only_load_returns_unsupported_version_without_fallback() {
+        let temp = TempDir::new().unwrap();
+        let app_directory = create_app_directory(&temp);
+        let lists_path = app_directory.join("lists.json");
+        write_file(
+            &lists_path,
+            r#"{"format_version":2,"lists":{},"next_id":0}"#,
+        );
+        write_manager(
+            &app_directory.join("presave_lists.json"),
+            &manager_with_lists(&["Presaved"]),
+        );
+
+        match LocalStorage::load_lists_read_only_from(temp.path()) {
+            Err(StorageError::UnsupportedFormatVersion {
+                path,
+                version_found,
+            }) => {
+                assert_eq!(path, lists_path);
+                assert_eq!(version_found, 2);
+            }
+            other => panic!("Expected UnsupportedFormatVersion error, got {other:?}"),
+        }
     }
 
     #[test]
