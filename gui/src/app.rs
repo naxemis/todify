@@ -144,6 +144,8 @@ pub enum Message {
     DragReleased,
     /// The user clicked "×" on the toast.
     ToastDismissed,
+    /// The user clicked "More details" or "Hide details" on the toast.
+    ToastDetailsToggled,
     /// The time of a toast ran out; holds the number of that toast.
     ToastExpired(u64),
 }
@@ -425,8 +427,8 @@ impl App {
                 self.warn_on_failed_sync(directory_sync);
                 Task::none()
             }
-            Message::StartupSnapshotSaved(Err(_)) => {
-                self.warnings.push(Warning::StartupSnapshotFailed);
+            Message::StartupSnapshotSaved(Err(error)) => {
+                self.warnings.push(Warning::StartupSnapshotFailed(error));
                 Task::none()
             }
             Message::SaveRequested => self.save_lists_task(),
@@ -744,6 +746,10 @@ impl App {
                 self.warnings.dismiss();
                 Task::none()
             }
+            Message::ToastDetailsToggled => {
+                self.warnings.toggle_details();
+                Task::none()
+            }
             Message::ToastExpired(number) => {
                 self.warnings.expire(number);
                 Task::none()
@@ -826,7 +832,15 @@ impl App {
         let toast = match self.warnings.current() {
             Some(warning) => {
                 let (title, message) = warning.text();
-                toast::view(palette, title, message, Message::ToastDismissed)
+                toast::view(
+                    palette,
+                    title,
+                    message,
+                    warning.detail(),
+                    self.warnings.details_expanded(),
+                    Message::ToastDetailsToggled,
+                    Message::ToastDismissed,
+                )
             }
             None => space().into(),
         };
@@ -1371,8 +1385,8 @@ impl App {
 
     /// Adds a warning when the data folder could not be synced after a write.
     fn warn_on_failed_sync(&mut self, directory_sync: DirectorySync) {
-        if matches!(directory_sync, DirectorySync::Failed(_)) {
-            self.warnings.push(Warning::DirectorySyncFailed);
+        if let DirectorySync::Failed(error) = directory_sync {
+            self.warnings.push(Warning::DirectorySyncFailed(error));
         }
     }
 
@@ -1521,8 +1535,8 @@ fn startup_error_buttons() -> [(&'static str, Variant, Message); 2] {
     ]
 }
 
-/// The technical detail of `error`, which the error dialog hides behind "More
-/// details".
+/// The technical detail of `error`, which the error dialog and the toast hide
+/// behind "More details".
 // Full Release (app/errors): these texts move to the message catalog.
 fn error_detail(error: &StorageError) -> String {
     match error {

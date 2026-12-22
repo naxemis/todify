@@ -3,15 +3,20 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
+use todify_core::errors::storage_error::StorageError;
+
+use super::error_detail;
 
 /// A problem that does not stop the app; a toast tells about it.
 pub(super) enum Warning {
     /// Holds the copy of the unusable `lists.json`, if there was one.
     ListsRecovered(Option<PathBuf>),
-    StartupSnapshotFailed,
+    /// Holds why the startup snapshot could not be saved.
+    StartupSnapshotFailed(Arc<StorageError>),
     /// A file was replaced, but the data folder could not be synced, so the
-    /// change may not survive a crash.
-    DirectorySyncFailed,
+    /// change may not survive a crash. Holds why the sync failed.
+    DirectorySyncFailed(Arc<StorageError>),
 }
 
 impl Warning {
@@ -30,18 +35,30 @@ impl Warning {
                     path.display()
                 ),
             ),
-            Warning::StartupSnapshotFailed => (
+            Warning::StartupSnapshotFailed(_) => (
                 "Could not save the startup snapshot of your lists",
                 "Todify will keep working, but there is no copy of the lists from before this \
                  session."
                     .to_owned(),
             ),
-            Warning::DirectorySyncFailed => (
+            Warning::DirectorySyncFailed(_) => (
                 "Could not confirm a write to disk",
                 "Todify will keep working, but a power failure could undo its latest changes to \
                  your files."
                     .to_owned(),
             ),
+        }
+    }
+
+    /// The technical detail of the warning, which the toast hides behind "More
+    /// details". `None` when there is nothing to add to the message.
+    pub(super) fn detail(&self) -> Option<String> {
+        match self {
+            // The message already names the kept file.
+            Warning::ListsRecovered(_) => None,
+            Warning::StartupSnapshotFailed(error) | Warning::DirectorySyncFailed(error) => {
+                Some(error_detail(error))
+            }
         }
     }
 }
@@ -54,18 +71,20 @@ pub(super) struct WarningQueue {
     /// The number of the current toast. It grows with every closed toast, so a
     /// timer of an earlier one cannot close a later one.
     toast_number: u64,
+    /// Whether the visible toast shows its technical detail.
+    details_expanded: bool,
 }
 
 impl WarningQueue {
     /// Adds the warning at the end. A failed directory sync is skipped when
     /// one is already in the queue, also as the visible toast: every write can
-    /// report it again.
+    /// report it again. The cause of the first one stays.
     pub(super) fn push(&mut self, warning: Warning) {
-        let is_repeated = matches!(warning, Warning::DirectorySyncFailed)
+        let is_repeated = matches!(warning, Warning::DirectorySyncFailed(_))
             && self
                 .warnings
                 .iter()
-                .any(|queued| matches!(queued, Warning::DirectorySyncFailed));
+                .any(|queued| matches!(queued, Warning::DirectorySyncFailed(_)));
 
         if !is_repeated {
             self.warnings.push_back(warning);
@@ -82,11 +101,25 @@ impl WarningQueue {
         (!self.warnings.is_empty()).then_some(self.toast_number)
     }
 
-    /// Closes the visible toast, so the next warning shows. Does nothing
-    /// without a toast.
+    /// Whether the visible toast shows its technical detail.
+    pub(super) fn details_expanded(&self) -> bool {
+        self.details_expanded
+    }
+
+    /// Shows or hides the technical detail of the visible toast. Does nothing
+    /// without a toast or when its warning has no detail.
+    pub(super) fn toggle_details(&mut self) {
+        if self.current().and_then(Warning::detail).is_some() {
+            self.details_expanded = !self.details_expanded;
+        }
+    }
+
+    /// Closes the visible toast, so the next warning shows with its detail
+    /// hidden. Does nothing without a toast.
     pub(super) fn dismiss(&mut self) {
         if self.warnings.pop_front().is_some() {
             self.toast_number += 1;
+            self.details_expanded = false;
         }
     }
 
@@ -103,12 +136,31 @@ impl WarningQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io;
+
+    /// An error to serve as a cause; `path` tells two causes apart.
+    fn cause(path: &str) -> Arc<StorageError> {
+        Arc::new(StorageError::Io {
+            path: PathBuf::from(path),
+            source: io::Error::other("Access denied"),
+        })
+    }
+
+    /// A failed startup snapshot, a warning that has a detail.
+    fn failed_snapshot() -> Warning {
+        Warning::StartupSnapshotFailed(cause("lists.json"))
+    }
+
+    /// A failed directory sync with the cause at `path`.
+    fn failed_sync(path: &str) -> Warning {
+        Warning::DirectorySyncFailed(cause(path))
+    }
 
     /// A queue with a recovery first and a failed startup snapshot second.
     fn two_warnings() -> WarningQueue {
         let mut queue = WarningQueue::default();
         queue.push(Warning::ListsRecovered(None));
-        queue.push(Warning::StartupSnapshotFailed);
+        queue.push(failed_snapshot());
         queue
     }
 
@@ -130,7 +182,7 @@ mod tests {
 
         assert!(matches!(
             queue.current(),
-            Some(Warning::StartupSnapshotFailed)
+            Some(Warning::StartupSnapshotFailed(_))
         ));
     }
 
@@ -144,7 +196,7 @@ mod tests {
 
         assert!(matches!(
             queue.current(),
-            Some(Warning::StartupSnapshotFailed)
+            Some(Warning::StartupSnapshotFailed(_))
         ));
     }
 
@@ -157,17 +209,17 @@ mod tests {
 
         assert!(matches!(
             queue.current(),
-            Some(Warning::StartupSnapshotFailed)
+            Some(Warning::StartupSnapshotFailed(_))
         ));
     }
 
     #[test]
     fn a_repeated_sync_warning_is_skipped() {
         let mut queue = WarningQueue::default();
-        queue.push(Warning::DirectorySyncFailed);
+        queue.push(failed_sync("data"));
         // The first one is the visible toast, the second one waits.
-        queue.push(Warning::StartupSnapshotFailed);
-        queue.push(Warning::DirectorySyncFailed);
+        queue.push(failed_snapshot());
+        queue.push(failed_sync("data"));
 
         queue.dismiss();
         queue.dismiss();
@@ -178,8 +230,8 @@ mod tests {
     #[test]
     fn a_waiting_sync_warning_is_not_added_again() {
         let mut queue = two_warnings();
-        queue.push(Warning::DirectorySyncFailed);
-        queue.push(Warning::DirectorySyncFailed);
+        queue.push(failed_sync("data"));
+        queue.push(failed_sync("data"));
 
         assert_eq!(queue.warnings.len(), 3);
     }
@@ -187,15 +239,80 @@ mod tests {
     #[test]
     fn a_closed_sync_warning_can_be_added_again() {
         let mut queue = WarningQueue::default();
-        queue.push(Warning::DirectorySyncFailed);
+        queue.push(failed_sync("data"));
         queue.dismiss();
 
-        queue.push(Warning::DirectorySyncFailed);
+        queue.push(failed_sync("data"));
 
         assert!(matches!(
             queue.current(),
-            Some(Warning::DirectorySyncFailed)
+            Some(Warning::DirectorySyncFailed(_))
         ));
+    }
+
+    #[test]
+    fn a_repeated_sync_warning_keeps_the_first_cause() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_sync("first"));
+
+        queue.push(failed_sync("second"));
+
+        let detail = queue.current().and_then(Warning::detail);
+        assert_eq!(detail.as_deref(), Some("first: Access denied"));
+    }
+
+    #[test]
+    fn toggling_shows_and_hides_the_detail() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_snapshot());
+
+        queue.toggle_details();
+        assert!(queue.details_expanded());
+
+        queue.toggle_details();
+        assert!(!queue.details_expanded());
+    }
+
+    #[test]
+    fn toggling_a_warning_without_detail_does_nothing() {
+        // The visible toast is the recovery; the warning with a detail waits.
+        let mut queue = two_warnings();
+
+        queue.toggle_details();
+
+        assert!(!queue.details_expanded());
+    }
+
+    #[test]
+    fn toggling_without_a_toast_does_nothing() {
+        let mut queue = WarningQueue::default();
+
+        queue.toggle_details();
+
+        assert!(!queue.details_expanded());
+    }
+
+    #[test]
+    fn the_toast_after_an_expanded_one_starts_collapsed() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_snapshot());
+        queue.push(failed_sync("data"));
+        queue.toggle_details();
+
+        queue.dismiss();
+
+        assert!(!queue.details_expanded());
+    }
+
+    #[test]
+    fn a_new_warning_keeps_the_visible_toast_expanded() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_snapshot());
+        queue.toggle_details();
+
+        queue.push(failed_sync("data"));
+
+        assert!(queue.details_expanded());
     }
 
     #[test]
@@ -207,6 +324,28 @@ mod tests {
         assert!(queue.current().is_none());
         assert_eq!(queue.toast_number, 0);
         assert!(queue.toast_number().is_none());
+    }
+
+    #[test]
+    fn a_recovery_has_no_detail() {
+        let path = PathBuf::from("lists.corrupt.json");
+
+        for warning in [
+            Warning::ListsRecovered(None),
+            Warning::ListsRecovered(Some(path)),
+        ] {
+            assert!(warning.detail().is_none());
+        }
+    }
+
+    #[test]
+    fn a_failed_snapshot_and_a_failed_sync_tell_their_cause() {
+        for warning in [failed_snapshot(), failed_sync("lists.json")] {
+            assert_eq!(
+                warning.detail().as_deref(),
+                Some("lists.json: Access denied")
+            );
+        }
     }
 
     #[test]
