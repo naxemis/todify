@@ -1326,7 +1326,7 @@ impl App {
 
     /// Adds a warning when the data folder could not be synced after a write.
     fn warn_on_failed_sync(&mut self, directory_sync: DirectorySync) {
-        if directory_sync == DirectorySync::Failed {
+        if matches!(directory_sync, DirectorySync::Failed(_)) {
             self.warnings.push(Warning::DirectorySyncFailed);
         }
     }

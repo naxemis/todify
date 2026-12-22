@@ -11,6 +11,8 @@ use serde::Serialize;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::sync::Arc;
 
 /// On-disk layout of the lists files: the format version followed by the list data.
 ///
@@ -211,16 +213,16 @@ impl LocalStorage {
 
     /// Syncs the application directory so that renamed files survive a crash.
     ///
-    /// Returns [`DirectorySync::Failed`] if the directory cannot be opened or synced.
+    /// Returns [`DirectorySync::Failed`] with [`StorageError::Io`] if the directory cannot
+    /// be opened or synced.
     #[cfg(unix)]
     fn sync_app_directory(path: &Path) -> DirectorySync {
-        let Ok(directory) = File::open(path) else {
-            return DirectorySync::Failed;
-        };
-
-        match directory.sync_all() {
+        match File::open(path).and_then(|directory| directory.sync_all()) {
             Ok(()) => DirectorySync::Done,
-            Err(_) => DirectorySync::Failed,
+            Err(source) => DirectorySync::Failed(Arc::new(StorageError::Io {
+                path: path.to_path_buf(),
+                source,
+            })),
         }
     }
 
@@ -510,17 +512,25 @@ mod tests {
 
         let directory_sync = LocalStorage::sync_app_directory(temp.path());
 
-        assert_eq!(directory_sync, DirectorySync::Done);
+        assert!(
+            matches!(directory_sync, DirectorySync::Done),
+            "{directory_sync:?}"
+        );
     }
 
     #[cfg(unix)]
     #[test]
     fn sync_app_directory_fails_for_a_missing_directory() {
         let temp = TempDir::new().unwrap();
+        let missing = temp.path().join("missing");
 
-        let directory_sync = LocalStorage::sync_app_directory(&temp.path().join("missing"));
-
-        assert_eq!(directory_sync, DirectorySync::Failed);
+        match LocalStorage::sync_app_directory(&missing) {
+            DirectorySync::Failed(cause) => match cause.as_ref() {
+                StorageError::Io { path, .. } => assert_eq!(path, &missing),
+                other => panic!("Expected Io error, got {other:?}"),
+            },
+            DirectorySync::Done => panic!("Expected Failed, got Done"),
+        }
     }
 
     #[test]
