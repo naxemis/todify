@@ -5,13 +5,16 @@
 //! does not know what it controls: the content comes from the caller, and so
 //! does the meaning of every button.
 
-use iced::widget::{column, container, opaque, row, text};
+use iced::widget::{column, container, opaque, row, scrollable, text};
 use iced::{Element, Length};
 
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
 
 /// The dialog box: the `title`, the `content` and a row of `buttons`.
+///
+/// Content taller than [`style::DIALOG_BODY_MAX_HEIGHT`] scrolls; the title and
+/// the buttons stay in place.
 ///
 /// Each button is `(label, variant, message)`. The row is aligned to the right
 /// and keeps the given order; the box does not reorder it. The result is a box
@@ -34,6 +37,15 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         .into_iter()
         .map(|(label, variant, message)| button::view(palette, variant, label, false, message)))
     .spacing(style::BUTTON_GAP);
+
+    // An embedded scrollbar takes its own room beside the content, only while
+    // there is something to scroll, so it never covers a field.
+    let scrollbar = scrollable::Scrollbar::new().spacing(0.0);
+    let content = scrollable(content)
+        .direction(scrollable::Direction::Vertical(scrollbar))
+        .width(Length::Fill)
+        .style(move |_theme, status| style::scrollable::standard(palette, status));
+    let content = container(content).max_height(style::DIALOG_BODY_MAX_HEIGHT);
 
     let body = column![title, content, container(buttons).align_right(Length::Fill)]
         .spacing(style::DIALOG_GAP)

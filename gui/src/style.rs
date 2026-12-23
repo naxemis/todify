@@ -91,12 +91,8 @@ pub const DIALOG_PADDING: f32 = 16.0;
 /// Between title, body and button row, and between the fields in the body.
 pub const DIALOG_GAP: f32 = 12.0;
 /// Taller dialog content scrolls; the title and the buttons stay.
-// Not `expect`: the token test uses it, so in the tests it is not dead.
-#[allow(dead_code, reason = "no dialog has scrolling content yet")]
 pub const DIALOG_BODY_MAX_HEIGHT: f32 = 320.0;
 /// Between a field and its label above or its error message below.
-// Not `expect`: the token test uses it, so in the tests it is not dead.
-#[allow(dead_code, reason = "no field has a label or an error message yet")]
 pub const FIELD_LABEL_GAP: f32 = 4.0;
 /// Between the "More details" switch and the detail, in the error dialog and the toast.
 pub const DETAILS_GAP: f32 = 4.0;

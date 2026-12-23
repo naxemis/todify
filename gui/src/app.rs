@@ -19,9 +19,11 @@ use todify_core::helpers::directory_sync::DirectorySync;
 use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
+use todify_core::models::property::PropertyKind;
 
 use crate::overlays::{
-    card_form, column_name, confirm, context_menu, error, list_name, toast, unsaved_changes,
+    card_form, column_name, confirm, context_menu, error, list_name, properties, property_form,
+    toast, unsaved_changes,
 };
 use crate::preferences::Preferences;
 use crate::screens::{home, list, settings, welcome};
@@ -163,6 +165,24 @@ pub enum Message {
     /// The user chose "Delete" in the card context menu; holds the list ID
     /// first, the column ID second and the card ID third.
     DeleteCardRequested(u16, u8, u16),
+    /// The user clicked "Properties"; holds the list ID.
+    PropertiesRequested(u16),
+    /// The user closed the Properties dialog.
+    PropertiesClosed,
+    /// The user clicked "Add property" in the Properties dialog.
+    CreatePropertyRequested,
+    /// The user clicked "Edit" next to a property; holds the property ID.
+    EditPropertyRequested(u16),
+    /// The user clicked "×" next to a property; holds the property ID.
+    DeletePropertyRequested(u16),
+    /// The text in the property name field changed; holds the whole text.
+    PropertyNameChanged(String),
+    /// The user chose a type in the property dialog.
+    PropertyKindSelected(PropertyKind),
+    /// The user confirmed the property dialog, with its button or Enter.
+    PropertyFormSubmitted,
+    /// The user closed the property dialog without saving.
+    PropertyFormCancelled,
     /// The user confirmed the confirm dialog.
     PendingActionConfirmed,
     /// The user closed the confirm dialog without confirming.
@@ -284,6 +304,33 @@ pub(crate) struct CardForm {
     pub(crate) description: text_editor::Content,
 }
 
+/// What the property dialog does when it is submitted.
+pub(crate) enum PropertyFormMode {
+    /// Adds a new property.
+    Create,
+    /// Holds the ID of the edited property.
+    Edit(u16),
+}
+
+/// The state of the open property dialog.
+pub(crate) struct PropertyForm {
+    /// Whether the dialog creates a property or edits one.
+    pub(crate) mode: PropertyFormMode,
+    /// The text in the name field, not yet saved to the lists.
+    pub(crate) name: String,
+    /// The type chosen for a new property, or the type of the edited one.
+    pub(crate) kind: PropertyKind,
+}
+
+/// The state of the open Properties dialog.
+pub(crate) struct PropertiesDialog {
+    /// The ID of the list whose properties it shows.
+    pub(crate) list_id: u16,
+    /// The property dialog, which is shown instead of the Properties dialog
+    /// while it is open, so there are never two backdrops.
+    pub(crate) form: Option<PropertyForm>,
+}
+
 /// What the context menu acts on.
 pub(crate) enum MenuTarget {
     /// Holds the ID of the list.
@@ -326,6 +373,8 @@ pub(crate) enum PendingAction {
         column_id: u8,
         card_id: u16,
     },
+    /// Holds the ID of the property to delete and of its list.
+    DeleteProperty { list_id: u16, property_id: u16 },
 }
 
 /// The open question about unsaved changes, asked before the window closes.
@@ -413,6 +462,8 @@ pub struct App {
     column_form: Option<ColumnForm>,
     /// The card dialog, when it is open.
     card_form: Option<CardForm>,
+    /// The Properties dialog, when it is open, with the property dialog in it.
+    properties_dialog: Option<PropertiesDialog>,
     /// The last known cursor position in the window, kept to place the
     /// context menu and to measure the cursor movement.
     cursor_position: Point,
@@ -464,6 +515,7 @@ impl App {
             list_form: None,
             column_form: None,
             card_form: None,
+            properties_dialog: None,
             cursor_position: Point::ORIGIN,
             cursor_movement: Vector::ZERO,
             context_menu: None,
@@ -725,6 +777,7 @@ impl App {
                 self.list_form = None;
                 self.column_form = None;
                 self.card_form = None;
+                self.properties_dialog = None;
                 self.drag = None;
                 Task::none()
             }
@@ -733,6 +786,7 @@ impl App {
                 self.list_form = None;
                 self.column_form = None;
                 self.card_form = None;
+                self.properties_dialog = None;
                 self.drag = None;
                 Task::none()
             }
@@ -758,6 +812,7 @@ impl App {
                 self.list_form = None;
                 self.column_form = None;
                 self.card_form = None;
+                self.properties_dialog = None;
                 self.drag = None;
                 Task::none()
             }
@@ -889,6 +944,50 @@ impl App {
                     column_id,
                     card_id,
                 });
+                Task::none()
+            }
+            Message::PropertiesRequested(list_id) => {
+                self.properties_dialog = Some(PropertiesDialog {
+                    list_id,
+                    form: None,
+                });
+                Task::none()
+            }
+            Message::PropertiesClosed => {
+                self.properties_dialog = None;
+                Task::none()
+            }
+            Message::CreatePropertyRequested => self.request_property_creation(),
+            Message::EditPropertyRequested(property_id) => self.request_property_edit(property_id),
+            Message::DeletePropertyRequested(property_id) => {
+                if let Some(dialog) = &self.properties_dialog {
+                    self.pending_action = Some(PendingAction::DeleteProperty {
+                        list_id: dialog.list_id,
+                        property_id,
+                    });
+                }
+                Task::none()
+            }
+            Message::PropertyNameChanged(name) => {
+                if let Some(form) = self.property_form_mut() {
+                    form.name = name;
+                }
+                Task::none()
+            }
+            Message::PropertyKindSelected(kind) => {
+                if let Some(form) = self.property_form_mut() {
+                    form.kind = kind;
+                }
+                Task::none()
+            }
+            Message::PropertyFormSubmitted => {
+                self.submit_property_form();
+                Task::none()
+            }
+            Message::PropertyFormCancelled => {
+                if let Some(dialog) = &mut self.properties_dialog {
+                    dialog.form = None;
+                }
                 Task::none()
             }
             Message::PendingActionConfirmed => {
@@ -1156,11 +1255,26 @@ impl App {
             layers = layers.push(card_form::view(palette, form));
         }
 
+        let question = self
+            .pending_action
+            .as_ref()
+            .and_then(|action| confirmation_text(lists, action));
+
+        // Hidden while the confirm dialog is open, so there are never two
+        // backdrops. Its state stays, so "Cancel" there brings it back.
+        if question.is_none()
+            && let Some(dialog) = &self.properties_dialog
+            && let Some(list) = lists.get_by_id(dialog.list_id)
+        {
+            layers = layers.push(match &dialog.form {
+                Some(form) => property_form::view(palette, form),
+                None => properties::view(palette, list),
+            });
+        }
+
         // The confirm dialog is above the forms: it asks about an action that
         // cannot be undone, so they may not cover it or take clicks past it.
-        if let Some(action) = &self.pending_action
-            && let Some((title, message)) = confirmation_text(lists, action)
-        {
+        if let Some((title, message)) = question {
             layers = layers.push(confirm::view(
                 palette,
                 title,
@@ -1435,9 +1549,79 @@ impl App {
         self.mark_changed();
     }
 
+    /// The open property dialog. `None` when it is closed.
+    fn property_form_mut(&mut self) -> Option<&mut PropertyForm> {
+        self.properties_dialog.as_mut()?.form.as_mut()
+    }
+
+    /// Opens an empty property dialog for a new text property, then focuses the
+    /// name field. Does nothing without the Properties dialog.
+    fn request_property_creation(&mut self) -> Task<Message> {
+        let Some(dialog) = &mut self.properties_dialog else {
+            return Task::none();
+        };
+
+        dialog.form = Some(PropertyForm {
+            mode: PropertyFormMode::Create,
+            name: String::new(),
+            kind: PropertyKind::Text,
+        });
+
+        operation::focus(property_form::PROPERTY_NAME_ID)
+    }
+
+    /// Opens the property dialog with the current name and type of the
+    /// property, then focuses the name field. Does nothing without the
+    /// Properties dialog, or when its list or the property does not exist.
+    fn request_property_edit(&mut self, property_id: u16) -> Task<Message> {
+        let (Some(lists), Some(dialog)) = (&self.lists, &mut self.properties_dialog) else {
+            return Task::none();
+        };
+
+        let Some(property) = lists
+            .get_by_id(dialog.list_id)
+            .and_then(|list| list.get_property_by_id(property_id))
+        else {
+            return Task::none();
+        };
+
+        dialog.form = Some(PropertyForm {
+            mode: PropertyFormMode::Edit(property_id),
+            name: property.get_name().to_owned(),
+            kind: property.get_kind(),
+        });
+
+        operation::focus(property_form::PROPERTY_NAME_ID)
+    }
+
+    /// Creates or renames the property with the texts from the property dialog
+    /// and goes back to the Properties dialog. When core rejects them, or the
+    /// list or the property does not exist, the property dialog stays open.
+    fn submit_property_form(&mut self) {
+        let (Some(lists), Some(dialog)) = (&mut self.lists, &mut self.properties_dialog) else {
+            return;
+        };
+
+        let (Some(form), Some(list)) = (&dialog.form, lists.get_mut_by_id(dialog.list_id)) else {
+            return;
+        };
+
+        let result = match form.mode {
+            PropertyFormMode::Create => list.add_property(&form.name, form.kind, &[]).map(|_| ()),
+            PropertyFormMode::Edit(property_id) => {
+                list.update_property(property_id, &form.name, &[])
+            }
+        };
+
+        // On an error the form stays open, so the typed name is not lost.
+        if result.is_ok() {
+            dialog.form = None;
+            self.mark_changed();
+        }
+    }
+
     /// Runs the action that the confirm dialog approved and closes the dialog.
-    /// Does nothing more when the list, the column or the card of the action
-    /// does not exist.
+    /// Does nothing more when what the action would delete does not exist.
     fn confirm_pending_action(&mut self) {
         // `take` empties the field, so the action cannot run twice.
         let Some(action) = self.pending_action.take() else {
@@ -1476,6 +1660,18 @@ impl App {
                 // nothing to delete.
                 if let Some(list) = lists.get_mut_by_id(list_id)
                     && list.remove_card(column_id, card_id).is_some()
+                {
+                    self.mark_changed();
+                }
+            }
+            PendingAction::DeleteProperty {
+                list_id,
+                property_id,
+            } => {
+                // The only error is a missing property, and then there is
+                // nothing to delete.
+                if let Some(list) = lists.get_mut_by_id(list_id)
+                    && list.remove_property(property_id).is_ok()
                 {
                     self.mark_changed();
                 }
@@ -2074,7 +2270,7 @@ fn error_detail(error: &StorageError) -> String {
 
 /// The title and the message of the confirm dialog for `action`. Each action
 /// words its own message, because what is lost with it differs. `None` when
-/// that list, column or card does not exist.
+/// what the action would delete does not exist.
 fn confirmation_text(
     lists: &ListManager,
     action: &PendingAction,
@@ -2114,6 +2310,21 @@ fn confirmation_text(
                     format!(
                         "“{}” will be deleted. This cannot be undone.",
                         card.get_name()
+                    ),
+                )
+            }),
+        PendingAction::DeleteProperty {
+            list_id,
+            property_id,
+        } => lists
+            .get_by_id(list_id)
+            .and_then(|list| list.get_property_by_id(property_id))
+            .map(|property| {
+                (
+                    "Delete property?",
+                    format!(
+                        "“{}” and its values on all cards will be deleted. This cannot be undone.",
+                        property.get_name()
                     ),
                 )
             }),
@@ -2442,6 +2653,150 @@ mod tests {
 
             assert!(app.dirty, "{case}");
         }
+    }
+
+    /// An app in normal mode with the Properties dialog of the list of
+    /// [`app_with_a_card`], and the ID of that list.
+    fn app_with_the_properties_dialog() -> (App, u16) {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::Normal);
+        let _ = app.update(Message::PropertiesRequested(list_id));
+
+        (app, list_id)
+    }
+
+    /// As [`app_with_the_properties_dialog`], with one number property named
+    /// `Estimate` in the list and no change to save, and the ID of the property.
+    fn app_with_a_property() -> (App, u16, u16) {
+        let (mut app, list_id) = app_with_the_properties_dialog();
+        let lists = app.lists.as_mut().unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let property_id = list
+            .add_property("Estimate", PropertyKind::Number, &[])
+            .unwrap();
+
+        (app, list_id, property_id)
+    }
+
+    /// The names and types of the properties of the list `list_id` in `app`.
+    fn properties_of_list(app: &App, list_id: u16) -> Vec<(&str, PropertyKind)> {
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+
+        list.get_all_properties()
+            .into_iter()
+            .map(|property| (property.get_name(), property.get_kind()))
+            .collect()
+    }
+
+    /// Whether `app` shows the property dialog.
+    fn has_property_form(app: &App) -> bool {
+        app.properties_dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.form.is_some())
+    }
+
+    #[test]
+    fn creating_a_property_marks_a_change() {
+        let (mut app, list_id) = app_with_the_properties_dialog();
+        let _ = app.update(Message::CreatePropertyRequested);
+        let _ = app.update(Message::PropertyNameChanged("Deadline".to_owned()));
+        let _ = app.update(Message::PropertyKindSelected(PropertyKind::Date));
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert_eq!(
+            properties_of_list(&app, list_id),
+            vec![("Deadline", PropertyKind::Date)]
+        );
+        assert!(app.properties_dialog.is_some());
+        assert!(!has_property_form(&app));
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn renaming_a_property_marks_a_change() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+        let _ = app.update(Message::EditPropertyRequested(property_id));
+        let _ = app.update(Message::PropertyNameChanged("Effort".to_owned()));
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert_eq!(
+            properties_of_list(&app, list_id),
+            vec![("Effort", PropertyKind::Number)]
+        );
+        assert!(!has_property_form(&app));
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn a_confirmed_property_deletion_marks_a_change() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+        let _ = app.update(Message::DeletePropertyRequested(property_id));
+
+        let _ = app.update(Message::PendingActionConfirmed);
+
+        assert!(properties_of_list(&app, list_id).is_empty());
+        assert!(app.properties_dialog.is_some());
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn a_rejected_property_name_keeps_the_form_open() {
+        let (mut app, list_id) = app_with_the_properties_dialog();
+        let _ = app.update(Message::CreatePropertyRequested);
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert!(has_property_form(&app));
+        assert!(properties_of_list(&app, list_id).is_empty());
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn cancelling_changes_no_property() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+
+        let _ = app.update(Message::EditPropertyRequested(property_id));
+        let _ = app.update(Message::PropertyNameChanged("Effort".to_owned()));
+        let _ = app.update(Message::PropertyFormCancelled);
+        let _ = app.update(Message::DeletePropertyRequested(property_id));
+        let _ = app.update(Message::PendingActionCancelled);
+
+        assert_eq!(
+            properties_of_list(&app, list_id),
+            vec![("Estimate", PropertyKind::Number)]
+        );
+        assert!(app.properties_dialog.is_some());
+        assert!(!has_property_form(&app));
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn leaving_the_list_closes_the_properties_dialog() {
+        let (_, list_id) = app_with_the_properties_dialog();
+        let messages = [
+            Message::HomeOpened,
+            Message::SettingsOpened,
+            Message::ListSelected(list_id),
+        ];
+
+        for message in messages {
+            let case = format!("{message:?}");
+            let (mut app, _) = app_with_the_properties_dialog();
+
+            let _ = app.update(message);
+
+            assert!(app.properties_dialog.is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn read_only_opens_no_properties_dialog() {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::ReadOnly);
+
+        let _ = app.update(Message::PropertiesRequested(list_id));
+
+        assert!(app.properties_dialog.is_none());
     }
 
     #[test]
