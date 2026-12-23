@@ -5,7 +5,7 @@ mod autosave;
 mod mode;
 mod warnings;
 
-use iced::widget::{container, mouse_area, operation, space, stack, text, text_editor};
+use iced::widget::{container, mouse_area, operation, space, stack, text_editor};
 use iced::{
     Element, Event, Length, Point, Subscription, Task, Vector, event, keyboard, mouse, touch,
     window,
@@ -24,7 +24,7 @@ use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, list_name, toast, unsaved_changes,
 };
 use crate::preferences::Preferences;
-use crate::screens::{home, list, settings};
+use crate::screens::{home, list, settings, welcome};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
 use autosave::AutosaveTimer;
@@ -95,7 +95,8 @@ pub enum Message {
     /// The user chose to quit, from the dialog of an error that stops the
     /// start.
     QuitRequested,
-    /// The user went to Home; this clears the selected list.
+    /// The user went to Home, also with "Open lists" on the Welcome screen;
+    /// this clears the selected list.
     HomeOpened,
     /// The user opened Settings.
     SettingsOpened,
@@ -193,7 +194,7 @@ pub enum Message {
 }
 
 pub enum Screen {
-    #[expect(dead_code, reason = "Nothing opens it until `feat/gui-welcome`")]
+    /// The first screen of every start; it stays until the user opens the lists.
     Welcome,
     Home,
     List,
@@ -445,7 +446,7 @@ impl App {
         Self {
             local_storage: None,
             mode: WorkingMode::Normal,
-            current_screen: Screen::Home,
+            current_screen: Screen::Welcome,
             lists: None,
             dirty: false,
             save_in_progress: false,
@@ -1024,10 +1025,17 @@ impl App {
 
         let content: Element<'_, Message> = match &self.lists {
             Some(lists) => self.window_content(lists),
-            // Without lists there is only the error that stopped the start, or
-            // nothing while they load.
-            // Full Release (screens/welcome): the loading screen goes here.
-            None => self.error_layer().unwrap_or_else(|| space().into()),
+            // Without lists there is the Welcome screen as loading, and over it
+            // the error that stopped the start.
+            None => {
+                let mut layers = stack![welcome::view(palette, true)];
+
+                if let Some(layer) = self.error_layer() {
+                    layers = layers.push(layer);
+                }
+
+                layers.into()
+            }
         };
 
         container(content)
@@ -1043,7 +1051,7 @@ impl App {
         let read_only = self.mode == WorkingMode::ReadOnly;
 
         let screen = match self.current_screen {
-            Screen::Welcome => text("todify").into(),
+            Screen::Welcome => welcome::view(palette, false),
             Screen::Home => home::view(palette, lists, read_only),
             Screen::List => list::view(
                 palette,
@@ -2546,6 +2554,45 @@ mod tests {
         app.lists = Some(ListManager::new());
 
         assert_eq!(app.subscription().units(), units + 1);
+    }
+
+    // Without storage and a path of the lists, as `App::initial` makes the app,
+    // so the two tests below neither read nor write the real folder.
+
+    #[test]
+    fn loaded_lists_wait_on_welcome_until_they_are_opened() {
+        for outcome in [
+            LoadOutcome::Loaded(ListManager::new()),
+            LoadOutcome::Missing,
+        ] {
+            let case = format!("{outcome:?}");
+            let mut app = App::initial();
+
+            let _ = app.update(Message::ListsLoaded(Ok(outcome)));
+
+            assert!(app.lists.is_some(), "{case}");
+            assert!(matches!(app.current_screen, Screen::Welcome), "{case}");
+
+            let _ = app.update(Message::HomeOpened);
+
+            assert!(matches!(app.current_screen, Screen::Home), "{case}");
+        }
+    }
+
+    #[test]
+    fn working_anyway_stays_on_welcome() {
+        let error = StorageError::Deserialization {
+            path: PathBuf::from("lists.json"),
+            source: parser_error(),
+        };
+        let mut app = App::initial();
+        let _ = app.update(Message::ListsLoaded(Err(Arc::new(error))));
+
+        let _ = app.update(Message::WorkAnywayRequested);
+
+        assert!(app.lists.is_some());
+        assert!(app.current_error.is_none());
+        assert!(matches!(app.current_screen, Screen::Welcome));
     }
 
     #[test]
