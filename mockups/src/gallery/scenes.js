@@ -114,6 +114,16 @@ const manyProperties = [...propertyLists[0].properties, ...propertyLists[0].prop
   }),
 );
 
+// A checked and an unchecked box next to each other, one with a name that
+// wraps. The typical list has only one checkbox, far down in the dialog.
+const checkboxList = {
+  ...propertyLists[0],
+  properties: [
+    propertyLists[0].properties.find((property) => property.kind === 'bool'),
+    { ...longPropertyNames[0].properties[0], kind: 'bool' },
+  ].map((property, index) => ({ ...property, id: index })),
+};
+
 /**
  * Builds the `drag` prop for a dragged column of the first list of a set.
  *
@@ -762,6 +772,9 @@ const records = [
   listScene('list-create-property', 'List · new property', propertyLists, {
     overlay: propertyFormOverlay({ mode: 'create', name: '', kind: 'text' }),
   }),
+  listScene('list-create-checkbox-property', 'List · new Checkbox property', propertyLists, {
+    overlay: propertyFormOverlay({ mode: 'create', name: 'Paid', kind: 'bool' }),
+  }),
   listScene('list-edit-choice-property', 'List · edit Choice property', propertyLists, {
     overlay: editChoice(),
   }),
@@ -799,6 +812,11 @@ const records = [
     overlay: propertyCardForm(propertyLists[0], propertyLists[0].columns[0].cards[0], {
       values: { 1: '2.5', 2: '31.12.2026' },
       errors: { 1: 'Enter a whole number', 2: 'Use the format YYYY-MM-DD' },
+    }),
+  }),
+  listScene('list-edit-card-checkboxes', 'List · edit card, checkboxes', propertyLists, {
+    overlay: propertyCardForm(checkboxList, propertyLists[0].columns[0].cards[0], {
+      values: { 0: true },
     }),
   }),
   listScene(

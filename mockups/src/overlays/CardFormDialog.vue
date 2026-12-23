@@ -16,10 +16,12 @@
   property is a text field, the date one with the placeholder "YYYY-MM-DD". A
   'priority' or 'choice' property is a Dropdown over the full width whose first
   entry is "None"; its value is the priority or the option id, and a missing
-  value shows "None".
+  value shows "None". A 'bool' property is a Checkbox whose label is the name
+  of the property, with no label above it; its value is `true`, and a missing
+  value leaves it unchecked.
   Emits `name` and `description` (the whole text of the field, on every change),
   `property` (`{ propertyId, value }`, the new content of one property field;
-  `value` is null for "None"), `submit` (no parameter; the main button or Enter
+  `value` is null for "None" and for an unchecked box), `submit` (no parameter; the main button or Enter
   in the name field or a property text field) and `cancel` (no parameter). Enter in the description field starts a new line and
   does not submit.
   It is built on Dialog.vue and has no look of its own besides the fields. It
@@ -42,6 +44,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import Checkbox from '../widgets/Checkbox.vue';
 import Dropdown from '../widgets/Dropdown.vue';
 import Dialog from './Dialog.vue';
 
@@ -60,7 +63,7 @@ const props = defineProps({
   properties: { type: Array, default: () => [] },
   /**
    * Property id to the content of its field.
-   * @type {import('vue').PropType<Record<number, string | number>>}
+   * @type {import('vue').PropType<Record<number, string | number | boolean>>}
    */
   values: { type: Object, default: () => ({}) },
   /**
@@ -134,7 +137,13 @@ function choose(id) {
         @input="emit('description', $event.target.value)"
       />
       <div v-for="property in properties" :key="property.id" class="property">
-        <span class="label">{{ property.name }}</span>
+        <Checkbox
+          v-if="property.kind === 'bool'"
+          :label="property.name"
+          :checked="values[property.id] === true"
+          @toggle="emit('property', { propertyId: property.id, value: $event || null })"
+        />
+        <span v-if="property.kind !== 'bool'" class="label">{{ property.name }}</span>
         <Dropdown
           v-if="isChosen(property)"
           :options="entries(property)"
@@ -143,7 +152,7 @@ function choose(id) {
           @select="select(property, $event)"
         />
         <input
-          v-else
+          v-else-if="property.kind !== 'bool'"
           class="field"
           type="text"
           :placeholder="property.kind === 'date' ? 'YYYY-MM-DD' : ''"

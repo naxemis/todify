@@ -35,6 +35,7 @@ export const KIND_LABELS = Object.freeze({
   number: 'Number',
   date: 'Date',
   priority: 'Priority',
+  bool: 'Checkbox',
   choice: 'Choice',
 });
 </script>

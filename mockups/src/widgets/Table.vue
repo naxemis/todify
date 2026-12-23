@@ -3,7 +3,8 @@
   with its name, its cards and an "Add card" button under the last card. A
   card shows its name, its description when it has one, and one line
   `Name: value` for every filled-in property, in the order of the list's
-  properties; `Name:` is semibold and the value is not.
+  properties; `Name:` is semibold and the value is not. A checked 'bool'
+  property reads `Name: Yes`; an unchecked one has no line.
   After the last column, where the next column would be, stands an "Add
   column" button in a box shaped like a column (same width, padding, radius
   and background). Both buttons are the shared Button widget (secondary
@@ -171,10 +172,12 @@ const previewCards = computed(() => {
 function propertyLines(card) {
   return props.list.properties.flatMap((property) => {
     const value = card.values.find((entry) => entry.propertyId === property.id)?.value;
-    const text =
-      property.kind === 'choice'
-        ? property.options.find((option) => option.id === value)?.name
-        : value;
+    let text = value;
+    if (property.kind === 'choice') {
+      text = property.options.find((option) => option.id === value)?.name;
+    } else if (property.kind === 'bool') {
+      text = value === true ? 'Yes' : undefined;
+    }
     return text === undefined ? [] : [{ id: property.id, name: property.name, value: text }];
   });
 }

@@ -81,6 +81,12 @@ pub const DROPDOWN_WIDTH: f32 = 200.0;
 // Not `expect`: the token test uses it, so in the tests it is not dead.
 #[allow(dead_code, reason = "`pick_list` of Iced has no setting for this gap")]
 pub const DROPDOWN_HANDLE_GAP: f32 = 8.0;
+/// Side of the checkbox square.
+#[allow(dead_code, reason = "the checkbox of the card form is not built yet")]
+pub const CHECKBOX_SIZE: f32 = 16.0;
+/// Between the checkbox square and its label.
+#[allow(dead_code, reason = "the checkbox of the card form is not built yet")]
+pub const CHECKBOX_GAP: f32 = 8.0;
 /// Width of the context menu.
 pub const CONTEXT_MENU_WIDTH: f32 = 160.0;
 /// Inside the context menu.
@@ -123,6 +129,8 @@ pub const BUTTON_RADIUS: f32 = 6.0;
 pub const DROPDOWN_RADIUS: f32 = 6.0;
 /// Text field, e.g. the list name.
 pub const TEXT_FIELD_RADIUS: f32 = 6.0;
+#[allow(dead_code, reason = "the checkbox of the card form is not built yet")]
+pub const CHECKBOX_RADIUS: f32 = 4.0;
 pub const CONTEXT_MENU_RADIUS: f32 = 6.0;
 /// Sidebar and table rows.
 pub const ROW_RADIUS: f32 = 4.0;
@@ -661,6 +669,8 @@ mod tests {
             ("--button-gap", Number(BUTTON_GAP)),
             ("--dropdown-width", Number(DROPDOWN_WIDTH)),
             ("--dropdown-handle-gap", Number(DROPDOWN_HANDLE_GAP)),
+            ("--checkbox-size", Number(CHECKBOX_SIZE)),
+            ("--checkbox-gap", Number(CHECKBOX_GAP)),
             ("--context-menu-width", Number(CONTEXT_MENU_WIDTH)),
             ("--context-menu-padding", Number(CONTEXT_MENU_PADDING)),
             ("--dialog-width", Number(DIALOG_WIDTH)),
@@ -682,6 +692,7 @@ mod tests {
             ("--button-radius", Number(BUTTON_RADIUS)),
             ("--dropdown-radius", Number(DROPDOWN_RADIUS)),
             ("--text-field-radius", Number(TEXT_FIELD_RADIUS)),
+            ("--checkbox-radius", Number(CHECKBOX_RADIUS)),
             ("--context-menu-radius", Number(CONTEXT_MENU_RADIUS)),
             ("--row-radius", Number(ROW_RADIUS)),
             ("--board-column-radius", Number(BOARD_COLUMN_RADIUS)),

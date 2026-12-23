@@ -21,7 +21,7 @@
  * The kind of value a property holds. It never changes after the property is
  * created.
  *
- * @typedef {'text' | 'number' | 'date' | 'priority' | 'choice'} PropertyKind
+ * @typedef {'text' | 'number' | 'date' | 'priority' | 'bool' | 'choice'} PropertyKind
  */
 
 /**
@@ -42,11 +42,12 @@
  * of the property: 'text' a trimmed, non-empty string; 'number' an integer (the
  * fixtures stay within the safe range of JavaScript, narrower than the Rust
  * `i64`); 'date' a `YYYY-MM-DD` string; 'priority' 'Low', 'Medium' or 'High';
- * 'choice' the id of one of the property's options.
+ * 'choice' the id of one of the property's options; 'bool' (a checkbox) only
+ * `true`, because an unchecked box is the same as no value.
  *
  * @typedef {object} PropertyValue
  * @property {number} propertyId
- * @property {string | number} value
+ * @property {string | number | boolean} value
  */
 
 /**

@@ -21,9 +21,10 @@
 
 /**
  * Property values of a card before its list assigns ids: property name to
- * value. A 'choice' value is the name of the option.
+ * value. A 'choice' value is the name of the option. A checked 'bool' is
+ * `true`; an unchecked one is left out.
  *
- * @typedef {Record<string, string | number>} ValueDrafts
+ * @typedef {Record<string, string | number | boolean>} ValueDrafts
  */
 
 /**
@@ -63,7 +64,7 @@ const MAX_LISTS = 2 ** 16;
 const MAX_PROPERTIES = 2 ** 16;
 const MAX_OPTIONS = 2 ** 16;
 
-const PROPERTY_KINDS = ['text', 'number', 'date', 'priority', 'choice'];
+const PROPERTY_KINDS = ['text', 'number', 'date', 'priority', 'bool', 'choice'];
 const PRIORITIES = ['Low', 'Medium', 'High'];
 
 /**
@@ -174,8 +175,8 @@ function isDate(text) {
  * The stored form of one value draft, or null when it does not fit the kind.
  *
  * @param {import('./model.js').Property} target
- * @param {string | number} draft
- * @returns {string | number | null}
+ * @param {string | number | boolean} draft
+ * @returns {string | number | boolean | null}
  */
 function parseValue(target, draft) {
   switch (target.kind) {
@@ -187,6 +188,8 @@ function parseValue(target, draft) {
       return typeof draft === 'string' && isDate(draft) ? draft : null;
     case 'priority':
       return PRIORITIES.includes(draft) ? draft : null;
+    case 'bool':
+      return draft === true ? true : null;
     case 'choice':
       return target.options.find((option) => option.name === draft)?.id ?? null;
   }
