@@ -8,7 +8,7 @@
  * are never typed by hand.
  */
 
-import { card, column, list, lists } from './build.js';
+import { card, column, list, lists, property } from './build.js';
 
 // The app window is 480 px tall (`window_size` in `gui/src/main.rs`), so it
 // fits a dozen or so rows. 30 lists and 50 cards leave a safe margin for
@@ -88,6 +88,45 @@ export const longNames = lists([
     column('To do', [card('Write the agenda')]),
   ]),
   list('Groceries', [column('To buy', [card('Bread'), card('Eggs')])]),
+]);
+
+// About 100 characters with spaces, and about 80 without them.
+const LONG_PROPERTY_NAME = repeatPhrase('Date agreed with the design team', 3);
+const UNBROKEN_PROPERTY_NAME = 'NoSpacesAnywhere'.repeat(5);
+const LONG_OPTION_NAME = repeatPhrase('Waiting for the legal review', 3);
+
+/**
+ * Property names, option names and text values that are too long for one line,
+ * with and without spaces.
+ *
+ * @type {ReadonlyArray<import('./model.js').List>}
+ */
+export const longPropertyNames = lists([
+  list(
+    'Long properties',
+    [
+      column('To do', [
+        card('Long property names', '', {
+          [LONG_PROPERTY_NAME]: '2026-12-31',
+          [UNBROKEN_PROPERTY_NAME]: 1234567890,
+          Status: LONG_OPTION_NAME,
+        }),
+      ]),
+      column('Done', [
+        card('Long values', '', {
+          Notes: repeatPhrase('Ask the whole team before changing anything.', 4),
+          Link: 'NoSpacesAnywhere'.repeat(5),
+        }),
+      ]),
+    ],
+    [
+      property(LONG_PROPERTY_NAME, 'date'),
+      property(UNBROKEN_PROPERTY_NAME, 'number'),
+      property('Notes', 'text'),
+      property('Link', 'text'),
+      property('Status', 'choice', [LONG_OPTION_NAME, 'NoSpacesAnywhere'.repeat(3)]),
+    ],
+  ),
 ]);
 
 /**

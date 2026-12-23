@@ -28,10 +28,12 @@ import Toast from '../overlays/Toast.vue';
 import ContextMenu from '../overlays/ContextMenu.vue';
 import {
   typicalLists,
+  propertyLists,
   noLists,
   emptyList,
   noCards,
   longNames,
+  longPropertyNames,
   manyLists,
   manyCards,
   themes,
@@ -630,6 +632,19 @@ const records = [
   listScene('list-many-lists', 'List · many lists', manyLists),
   listScene('list-read-only', 'List · read-only', typicalLists, { readOnly: true }),
   listScene('list-empty-read-only', 'List · empty, read-only', emptyList, { readOnly: true }),
+  listScene('list-card-properties', 'List · card properties', propertyLists),
+  listScene('list-card-properties-read-only', 'List · card properties, read-only', propertyLists, {
+    readOnly: true,
+  }),
+  // The card with every property, to between the first two cards of the second column.
+  listScene('list-card-properties-drag', 'List · card properties, drag card', propertyLists, {
+    drag: firstCardDrag(propertyLists, 1, 1),
+  }),
+  listScene(
+    'list-card-properties-long-names',
+    'List · card properties, long names',
+    longPropertyNames,
+  ),
   listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
   listScene('list-column-menu', 'List · column menu', typicalLists, { overlay: columnMenu }),
   listScene('list-card-menu', 'List · card menu', typicalLists, { overlay: cardMenu }),

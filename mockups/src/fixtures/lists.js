@@ -5,11 +5,11 @@
  * extreme cases live in separate fixtures.
  *
  * Everything is made with the builders from `build.js`, so `id` and `place`
- * are never typed by hand. The first list is the richest one: the scene
- * gallery uses it as the selected list.
+ * are never typed by hand. The first list of a set is the richest one: the
+ * scene gallery uses it as the selected list.
  */
 
-import { card, column, list, lists } from './build.js';
+import { card, column, list, lists, property } from './build.js';
 
 /**
  * A typical set of four lists.
@@ -72,4 +72,45 @@ export const typicalLists = lists([
       card('Cabin for two nights'),
     ]),
   ]),
+]);
+
+/**
+ * A list with one property of each kind, next to a list without properties.
+ * The cards fill in all, some, or none of the properties.
+ *
+ * @type {ReadonlyArray<import('./model.js').List>}
+ */
+export const propertyLists = lists([
+  list(
+    'Product launch',
+    [
+      column('To do', [
+        card('Write the announcement', 'Blog and newsletter.', {
+          Owner: 'Marketing team',
+          Estimate: 3,
+          Deadline: '2026-12-31',
+          Priority: 'High',
+          Status: 'Waiting for review',
+        }),
+        card('Record the demo video', '', { Estimate: 5, Priority: 'Medium', Status: 'Blocked' }),
+      ]),
+      column('In progress', [
+        card('Set up the landing page', '', { Deadline: '2026-12-28', Status: 'Blocked' }),
+        card('Test the installer', 'Windows and Linux.', {
+          Owner: 'QA',
+          Priority: 'Low',
+          Status: 'Ready',
+        }),
+        card('Update the screenshots'),
+      ]),
+    ],
+    [
+      property('Owner', 'text'),
+      property('Estimate', 'number'),
+      property('Deadline', 'date'),
+      property('Priority', 'priority'),
+      property('Status', 'choice', ['Blocked', 'Waiting for review', 'Ready']),
+    ],
+  ),
+  list('Groceries', [column('To buy', [card('Bread'), card('Eggs')])]),
 ]);

@@ -9,18 +9,30 @@
  * This file holds no data of its own.
  */
 
-import { typicalLists } from './lists.js';
+import { typicalLists, propertyLists } from './lists.js';
 import { themes } from './themes.js';
 import {
   noLists,
   emptyList,
   noCards,
   longNames,
+  longPropertyNames,
   manyLists,
   manyCards,
 } from './edge-cases.js';
 
-export { typicalLists, noLists, emptyList, noCards, longNames, manyLists, manyCards, themes };
+export {
+  typicalLists,
+  propertyLists,
+  noLists,
+  emptyList,
+  noCards,
+  longNames,
+  longPropertyNames,
+  manyLists,
+  manyCards,
+  themes,
+};
 
 /**
  * Every fixture set by name. The key is exactly the name of the named export,
@@ -32,10 +44,12 @@ export { typicalLists, noLists, emptyList, noCards, longNames, manyLists, manyCa
  */
 export const fixtureSets = Object.freeze({
   typicalLists,
+  propertyLists,
   noLists,
   emptyList,
   noCards,
   longNames,
+  longPropertyNames,
   manyLists,
   manyCards,
 });

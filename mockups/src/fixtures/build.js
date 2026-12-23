@@ -1,7 +1,8 @@
 /**
  * Builders for fixture data. They do what the managers in `core` do
  * (`core/src/managers/*_manager.rs`): trim names, reject empty names, and
- * assign `id` and `place`, so nobody types them by hand. The output has the
+ * assign `id` and `place`, so nobody types them by hand. They also reject a
+ * property value that does not fit the kind of its property. The output has the
  * shape described in `model.js`.
  *
  * IDs and places are assigned from 0 in array order. One call to `buildLists`
@@ -15,6 +16,26 @@
  * @typedef {object} CardDraft
  * @property {string} name
  * @property {string} description
+ * @property {ValueDrafts} values
+ */
+
+/**
+ * Property values of a card before its list assigns ids: property name to
+ * value. A 'choice' value is the name of the option.
+ *
+ * @typedef {Record<string, string | number>} ValueDrafts
+ */
+
+/**
+ * A card that its column has numbered, with values not resolved yet.
+ *
+ * @typedef {Omit<import('./model.js').Card, 'values'> & { values: ValueDrafts }} NumberedCard
+ */
+
+/**
+ * A property before its list assigns `id`.
+ *
+ * @typedef {Omit<import('./model.js').Property, 'id'>} PropertyDraft
  */
 
 /**
@@ -23,7 +44,7 @@
  *
  * @typedef {object} ColumnDraft
  * @property {string} name
- * @property {import('./model.js').Card[]} cards
+ * @property {NumberedCard[]} cards
  */
 
 /**
@@ -32,18 +53,24 @@
  * @typedef {object} ListDraft
  * @property {string} name
  * @property {import('./model.js').Column[]} columns
+ * @property {import('./model.js').Property[]} properties
  */
 
 // Largest count each ID type can number: `u8` holds 0..=255, `u16` 0..=65535.
 const MAX_COLUMNS = 2 ** 8;
 const MAX_CARDS = 2 ** 16;
 const MAX_LISTS = 2 ** 16;
+const MAX_PROPERTIES = 2 ** 16;
+const MAX_OPTIONS = 2 ** 16;
+
+const PROPERTY_KINDS = ['text', 'number', 'date', 'priority', 'choice'];
+const PRIORITIES = ['Low', 'Medium', 'High'];
 
 /**
  * Trims a name and rejects it when nothing is left, like `EmptyName` in `core`.
  *
  * @param {string} name
- * @param {'card' | 'column' | 'list'} kind
+ * @param {'card' | 'column' | 'list' | 'property' | 'option'} kind
  * @returns {string}
  */
 function cleanName(name, kind) {
@@ -75,10 +102,11 @@ function assertFits(count, max, what, idType) {
  *
  * @param {string} name
  * @param {string} [description] Kept exactly as given (not trimmed).
+ * @param {ValueDrafts} [values] Checked by `list`, which knows the properties.
  * @returns {CardDraft}
  */
-export function card(name, description = '') {
-  return { name: cleanName(name, 'card'), description };
+export function card(name, description = '', values = {}) {
+  return { name: cleanName(name, 'card'), description, values };
 }
 
 /**
@@ -98,28 +126,123 @@ export function column(name, cards = []) {
       name: draft.name,
       description: draft.description,
       place: index,
+      values: draft.values,
     })),
   };
 }
 
 /**
- * Builds a list draft and numbers its columns (`id` = `place` = index).
+ * Builds a property draft and numbers its options (`id` = index).
+ *
+ * @param {string} name
+ * @param {import('./model.js').PropertyKind} kind
+ * @param {string[]} [optionNames] Only for 'choice', which needs at least one.
+ * @returns {PropertyDraft}
+ */
+export function property(name, kind, optionNames = []) {
+  const cleaned = cleanName(name, 'property');
+  if (!PROPERTY_KINDS.includes(kind)) {
+    throw new Error(`UnknownKind: "${kind}" is not a property kind`);
+  }
+  if (kind === 'choice' && optionNames.length === 0) {
+    throw new Error(`NoOptions: choice property "${cleaned}" has no options`);
+  }
+  if (kind !== 'choice' && optionNames.length > 0) {
+    throw new Error(`UnexpectedOptions: ${kind} property "${cleaned}" has options`);
+  }
+  assertFits(optionNames.length, MAX_OPTIONS, 'options', 'u16');
+  return {
+    name: cleaned,
+    kind,
+    options: optionNames.map((option, index) => ({ id: index, name: cleanName(option, 'option') })),
+  };
+}
+
+/**
+ * True for a real calendar day written as exactly `YYYY-MM-DD`.
+ *
+ * @param {string} text
+ * @returns {boolean}
+ */
+function isDate(text) {
+  const time = Date.parse(`${text}T00:00:00Z`);
+  // Formatting the parsed day back rejects `2026-02-30` and `2026-1-5`.
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === text;
+}
+
+/**
+ * The stored form of one value draft, or null when it does not fit the kind.
+ *
+ * @param {import('./model.js').Property} target
+ * @param {string | number} draft
+ * @returns {string | number | null}
+ */
+function parseValue(target, draft) {
+  switch (target.kind) {
+    case 'text':
+      return typeof draft === 'string' && draft.trim() !== '' ? draft.trim() : null;
+    case 'number':
+      return Number.isSafeInteger(draft) ? draft : null;
+    case 'date':
+      return typeof draft === 'string' && isDate(draft) ? draft : null;
+    case 'priority':
+      return PRIORITIES.includes(draft) ? draft : null;
+    case 'choice':
+      return target.options.find((option) => option.name === draft)?.id ?? null;
+  }
+}
+
+/**
+ * Turns the value drafts of one card into values, in the order of the
+ * properties. A name must match exactly one property.
+ *
+ * @param {import('./model.js').Property[]} properties
+ * @param {ValueDrafts} drafts
+ * @returns {import('./model.js').PropertyValue[]}
+ */
+function resolveValues(properties, drafts) {
+  for (const name of Object.keys(drafts)) {
+    const matches = properties.filter((target) => target.name === name).length;
+    if (matches !== 1) {
+      throw new Error(`PropertyNotFound: ${matches} properties are named "${name}"`);
+    }
+  }
+  return properties
+    .filter((target) => Object.hasOwn(drafts, target.name))
+    .map((target) => {
+      const value = parseValue(target, drafts[target.name]);
+      if (value === null) {
+        throw new Error(
+          `InvalidValue: "${drafts[target.name]}" is not a ${target.kind} value of "${target.name}"`,
+        );
+      }
+      return { propertyId: target.id, value };
+    });
+}
+
+/**
+ * Builds a list draft, numbers its columns (`id` = `place` = index) and its
+ * properties (`id` = index), and resolves the values of its cards.
  *
  * @param {string} name
  * @param {ColumnDraft[]} [columns]
+ * @param {PropertyDraft[]} [properties]
  * @returns {ListDraft}
  */
-export function list(name, columns = []) {
+export function list(name, columns = [], properties = []) {
   const cleaned = cleanName(name, 'list');
   assertFits(columns.length, MAX_COLUMNS, 'columns', 'u8');
+  assertFits(properties.length, MAX_PROPERTIES, 'properties', 'u16');
+  const numbered = properties.map((draft, index) => ({ id: index, ...draft }));
   return {
     name: cleaned,
     columns: columns.map((draft, index) => ({
       id: index,
       name: draft.name,
       place: index,
-      cards: draft.cards,
+      cards: draft.cards.map((c) => ({ ...c, values: resolveValues(numbered, c.values) })),
     })),
+    properties: numbered,
   };
 }
 
@@ -144,8 +267,21 @@ export function lists(drafts) {
               name: col.name,
               place: col.place,
               cards: Object.freeze(
-                col.cards.map((c) => Object.freeze({ ...c })),
+                col.cards.map((c) =>
+                  Object.freeze({
+                    ...c,
+                    values: Object.freeze(c.values.map((v) => Object.freeze({ ...v }))),
+                  }),
+                ),
               ),
+            }),
+          ),
+        ),
+        properties: Object.freeze(
+          draft.properties.map((p) =>
+            Object.freeze({
+              ...p,
+              options: Object.freeze(p.options.map((o) => Object.freeze({ ...o }))),
             }),
           ),
         ),
