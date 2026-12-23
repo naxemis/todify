@@ -53,6 +53,11 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::DeletePropertyRequested(_)
         | Message::PropertyNameChanged(_)
         | Message::PropertyKindSelected(_)
+        | Message::PropertyOptionAdded
+        | Message::PropertyOptionNameChanged(..)
+        | Message::PropertyOptionMovedUp(_)
+        | Message::PropertyOptionMovedDown(_)
+        | Message::PropertyOptionRemoved(_)
         | Message::PropertyFormSubmitted
         | Message::ListNameChanged(_)
         | Message::ColumnNameChanged(_)
@@ -135,6 +140,11 @@ mod tests {
             Message::DeletePropertyRequested(1),
             Message::PropertyNameChanged("Name".to_owned()),
             Message::PropertyKindSelected(PropertyKind::Date),
+            Message::PropertyOptionAdded,
+            Message::PropertyOptionNameChanged(0, "Name".to_owned()),
+            Message::PropertyOptionMovedUp(1),
+            Message::PropertyOptionMovedDown(0),
+            Message::PropertyOptionRemoved(0),
             Message::PropertyFormSubmitted,
             Message::ListNameChanged("Name".to_owned()),
             Message::ColumnNameChanged("Name".to_owned()),

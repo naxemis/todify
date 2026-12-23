@@ -38,6 +38,15 @@ pub fn toast_title(palette: Palette) -> text::Style {
     }
 }
 
+/// Why a dialog did not accept what was typed: `.error` in
+/// `PropertyFormDialog.vue`. It takes the text color of the danger button, which
+/// has enough contrast on a panel in every theme.
+pub fn error(palette: Palette) -> text::Style {
+    text::Style {
+        color: Some(palette.danger_button_text),
+    }
+}
+
 /// The read-only mode indicator in a screen header.
 pub fn read_only(palette: Palette) -> text::Style {
     text::Style {

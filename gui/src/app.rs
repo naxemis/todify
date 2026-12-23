@@ -14,12 +14,13 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use todify_core::errors::property_error::PropertyError;
 use todify_core::errors::storage_error::StorageError;
 use todify_core::helpers::directory_sync::DirectorySync;
 use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
-use todify_core::models::property::PropertyKind;
+use todify_core::models::property::{OptionDraft, PropertyKind};
 
 use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, list_name, properties, property_form,
@@ -179,6 +180,17 @@ pub enum Message {
     PropertyNameChanged(String),
     /// The user chose a type in the property dialog.
     PropertyKindSelected(PropertyKind),
+    /// The user clicked "Add option" in the property dialog.
+    PropertyOptionAdded,
+    /// The text in an option field changed; holds the position of the option
+    /// first and the whole text second.
+    PropertyOptionNameChanged(usize, String),
+    /// The user clicked "↑" next to an option; holds its position.
+    PropertyOptionMovedUp(usize),
+    /// The user clicked "↓" next to an option; holds its position.
+    PropertyOptionMovedDown(usize),
+    /// The user clicked "×" next to an option; holds its position.
+    PropertyOptionRemoved(usize),
     /// The user confirmed the property dialog, with its button or Enter.
     PropertyFormSubmitted,
     /// The user closed the property dialog without saving.
@@ -320,6 +332,12 @@ pub(crate) struct PropertyForm {
     pub(crate) name: String,
     /// The type chosen for a new property, or the type of the edited one.
     pub(crate) kind: PropertyKind,
+    /// The options in their order, not yet saved to the lists. Only a choice
+    /// uses them; they stay while another type is chosen.
+    pub(crate) options: Vec<OptionDraft>,
+    /// Why core rejected the last submit. The next change of the dialog clears
+    /// it.
+    pub(crate) error: Option<PropertyError>,
 }
 
 /// The state of the open Properties dialog.
@@ -375,6 +393,9 @@ pub(crate) enum PendingAction {
     },
     /// Holds the ID of the property to delete and of its list.
     DeleteProperty { list_id: u16, property_id: u16 },
+    /// The property dialog drops options that cards use. Holds the number of
+    /// those cards; what to save stays in that dialog.
+    DeletePropertyOptions { card_count: usize },
 }
 
 /// The open question about unsaved changes, asked before the window closes.
@@ -969,14 +990,42 @@ impl App {
                 Task::none()
             }
             Message::PropertyNameChanged(name) => {
-                if let Some(form) = self.property_form_mut() {
+                if let Some(form) = self.edit_property_form() {
                     form.name = name;
                 }
                 Task::none()
             }
             Message::PropertyKindSelected(kind) => {
-                if let Some(form) = self.property_form_mut() {
+                if let Some(form) = self.edit_property_form() {
                     form.kind = kind;
+                }
+                Task::none()
+            }
+            Message::PropertyOptionAdded => self.add_property_option(),
+            Message::PropertyOptionNameChanged(index, name) => {
+                if let Some(form) = self.edit_property_form()
+                    && let Some(option) = form.options.get_mut(index)
+                {
+                    option.name = name;
+                }
+                Task::none()
+            }
+            Message::PropertyOptionMovedUp(index) => {
+                // The first option has none above it.
+                if let Some(upper) = index.checked_sub(1) {
+                    self.swap_property_options(upper);
+                }
+                Task::none()
+            }
+            Message::PropertyOptionMovedDown(index) => {
+                self.swap_property_options(index);
+                Task::none()
+            }
+            Message::PropertyOptionRemoved(index) => {
+                if let Some(form) = self.edit_property_form()
+                    && index < form.options.len()
+                {
+                    form.options.remove(index);
                 }
                 Task::none()
             }
@@ -1549,9 +1598,38 @@ impl App {
         self.mark_changed();
     }
 
-    /// The open property dialog. `None` when it is closed.
-    fn property_form_mut(&mut self) -> Option<&mut PropertyForm> {
-        self.properties_dialog.as_mut()?.form.as_mut()
+    /// The open property dialog, for a change of what it holds, so the error of
+    /// the last submit is cleared. `None` when it is closed.
+    fn edit_property_form(&mut self) -> Option<&mut PropertyForm> {
+        let form = self.properties_dialog.as_mut()?.form.as_mut()?;
+        form.error = None;
+
+        Some(form)
+    }
+
+    /// Adds an option without a name at the end of the property dialog and
+    /// focuses its field. Does nothing when that dialog is closed.
+    fn add_property_option(&mut self) -> Task<Message> {
+        let Some(form) = self.edit_property_form() else {
+            return Task::none();
+        };
+
+        form.options.push(OptionDraft {
+            id: None,
+            name: String::new(),
+        });
+
+        operation::focus(property_form::option_name_id(form.options.len() - 1))
+    }
+
+    /// Swaps the option at `upper` in the property dialog with the one below it.
+    /// Does nothing when one of the two does not exist.
+    fn swap_property_options(&mut self, upper: usize) {
+        if let Some(form) = self.edit_property_form()
+            && upper < form.options.len().saturating_sub(1)
+        {
+            form.options.swap(upper, upper + 1);
+        }
     }
 
     /// Opens an empty property dialog for a new text property, then focuses the
@@ -1565,12 +1643,14 @@ impl App {
             mode: PropertyFormMode::Create,
             name: String::new(),
             kind: PropertyKind::Text,
+            options: Vec::new(),
+            error: None,
         });
 
         operation::focus(property_form::PROPERTY_NAME_ID)
     }
 
-    /// Opens the property dialog with the current name and type of the
+    /// Opens the property dialog with the current name, type and options of the
     /// property, then focuses the name field. Does nothing without the
     /// Properties dialog, or when its list or the property does not exist.
     fn request_property_edit(&mut self, property_id: u16) -> Task<Message> {
@@ -1589,34 +1669,112 @@ impl App {
             mode: PropertyFormMode::Edit(property_id),
             name: property.get_name().to_owned(),
             kind: property.get_kind(),
+            options: property
+                .get_options()
+                .iter()
+                .map(|option| OptionDraft {
+                    id: Some(option.get_id()),
+                    name: option.get_name().to_owned(),
+                })
+                .collect(),
+            error: None,
         });
 
         operation::focus(property_form::PROPERTY_NAME_ID)
     }
 
-    /// Creates or renames the property with the texts from the property dialog
-    /// and goes back to the Properties dialog. When core rejects them, or the
-    /// list or the property does not exist, the property dialog stays open.
+    /// Saves the property dialog, but asks first when that removes options that
+    /// cards use.
     fn submit_property_form(&mut self) {
+        match self.count_cards_losing_their_option() {
+            0 => self.save_property_form(),
+            card_count => {
+                self.pending_action = Some(PendingAction::DeletePropertyOptions { card_count });
+            }
+        }
+    }
+
+    /// How many cards would lose their value if the property dialog were saved
+    /// now: those with an option that no draft names. 0 also when core would
+    /// reject the save, which then shows why instead of asking first.
+    fn count_cards_losing_their_option(&self) -> usize {
+        let (Some(lists), Some(dialog)) = (&self.lists, &self.properties_dialog) else {
+            return 0;
+        };
+
+        let (Some(form), Some(list)) = (&dialog.form, lists.get_by_id(dialog.list_id)) else {
+            return 0;
+        };
+
+        // A new property has no values yet.
+        let PropertyFormMode::Edit(property_id) = form.mode else {
+            return 0;
+        };
+
+        let Some(property) = list.get_property_by_id(property_id) else {
+            return 0;
+        };
+
+        // Core cannot check a change without making it, so a copy takes it.
+        if list
+            .clone()
+            .update_property(property_id, &form.name, &form.options)
+            .is_err()
+        {
+            return 0;
+        }
+
+        // No card is counted twice: it has at most one option of a property.
+        property
+            .get_options()
+            .iter()
+            .filter(|option| {
+                !form
+                    .options
+                    .iter()
+                    .any(|draft| draft.id == Some(option.get_id()))
+            })
+            .map(|option| list.count_cards_with_option(property_id, option.get_id()))
+            .sum()
+    }
+
+    /// Creates or changes the property as the property dialog says and goes
+    /// back to the Properties dialog. When core rejects it, or the list or the
+    /// property does not exist, the property dialog stays open.
+    fn save_property_form(&mut self) {
         let (Some(lists), Some(dialog)) = (&mut self.lists, &mut self.properties_dialog) else {
             return;
         };
 
-        let (Some(form), Some(list)) = (&dialog.form, lists.get_mut_by_id(dialog.list_id)) else {
+        let (Some(form), Some(list)) = (&mut dialog.form, lists.get_mut_by_id(dialog.list_id))
+        else {
             return;
         };
 
+        // The dialog keeps the drafts when another type is chosen, but core takes
+        // options only for a choice.
+        let options: &[OptionDraft] = if form.kind == PropertyKind::Choice {
+            &form.options
+        } else {
+            &[]
+        };
+
         let result = match form.mode {
-            PropertyFormMode::Create => list.add_property(&form.name, form.kind, &[]).map(|_| ()),
+            PropertyFormMode::Create => list
+                .add_property(&form.name, form.kind, options)
+                .map(|_| ()),
             PropertyFormMode::Edit(property_id) => {
-                list.update_property(property_id, &form.name, &[])
+                list.update_property(property_id, &form.name, options)
             }
         };
 
-        // On an error the form stays open, so the typed name is not lost.
-        if result.is_ok() {
-            dialog.form = None;
-            self.mark_changed();
+        match result {
+            Ok(()) => {
+                dialog.form = None;
+                self.mark_changed();
+            }
+            // The form stays open, so the typed texts are not lost.
+            Err(error) => form.error = Some(error),
         }
     }
 
@@ -1676,6 +1834,7 @@ impl App {
                     self.mark_changed();
                 }
             }
+            PendingAction::DeletePropertyOptions { .. } => self.save_property_form(),
         }
     }
 
@@ -2328,6 +2487,19 @@ fn confirmation_text(
                     ),
                 )
             }),
+        PendingAction::DeletePropertyOptions { card_count } => {
+            let message = if card_count == 1 {
+                "1 card uses the deleted options and will lose its value. This cannot be undone."
+                    .to_owned()
+            } else {
+                format!(
+                    "{card_count} cards use the deleted options and will lose their value. This \
+                     cannot be undone."
+                )
+            };
+
+            Some(("Delete options?", message))
+        }
     }
 }
 
@@ -2339,6 +2511,9 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
     use tempfile::TempDir;
+    use todify_core::models::property_value::PropertyValue;
+
+    use crate::widgets::property::options_error_text;
 
     /// The message for a press of the key `code` that types `letter`.
     fn press(letter: &str, code: Code, modifiers: Modifiers, repeat: bool) -> Option<Message> {
@@ -2797,6 +2972,300 @@ mod tests {
         let _ = app.update(Message::PropertiesRequested(list_id));
 
         assert!(app.properties_dialog.is_none());
+    }
+
+    /// An app with a choice property `Status` with the options `Open` (ID 0)
+    /// and `Done` (ID 1), the card of [`app_with_a_card`] on `Done`, the
+    /// property dialog open for it and no change to save. Also returns the IDs
+    /// of the list and of the property.
+    fn app_editing_a_choice() -> (App, u16, u16) {
+        let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+        let lists = app.lists.as_mut().unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let options = ["Open", "Done"].map(|name| OptionDraft {
+            id: None,
+            name: name.to_owned(),
+        });
+        let property_id = list
+            .add_property("Status", PropertyKind::Choice, &options)
+            .unwrap();
+        list.set_card_value(
+            column_id,
+            card_id,
+            property_id,
+            Some(PropertyValue::Choice(1)),
+        )
+        .unwrap();
+        let _ = app.update(Message::PropertiesRequested(list_id));
+        let _ = app.update(Message::EditPropertyRequested(property_id));
+
+        (app, list_id, property_id)
+    }
+
+    /// The value of the property on the only card of the list `list_id`.
+    fn value_of_the_card(app: &App, list_id: u16, property_id: u16) -> Option<&PropertyValue> {
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+
+        list.get_all_columns()[0].get_all_cards()[0].get_value(property_id)
+    }
+
+    /// The IDs and names of the saved options of the property.
+    fn options_of_property(app: &App, list_id: u16, property_id: u16) -> Vec<(u16, &str)> {
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+
+        list.get_property_by_id(property_id)
+            .unwrap()
+            .get_options()
+            .iter()
+            .map(|option| (option.get_id(), option.get_name()))
+            .collect()
+    }
+
+    /// The open property dialog of `app`.
+    fn property_form(app: &App) -> &PropertyForm {
+        app.properties_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.form.as_ref())
+            .unwrap()
+    }
+
+    /// The IDs and names of the options in the open property dialog.
+    fn drafts(app: &App) -> Vec<(Option<u16>, &str)> {
+        property_form(app)
+            .options
+            .iter()
+            .map(|draft| (draft.id, draft.name.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn creating_a_choice_property_saves_its_options() {
+        let (mut app, list_id) = app_with_the_properties_dialog();
+        let _ = app.update(Message::CreatePropertyRequested);
+        let _ = app.update(Message::PropertyNameChanged("Status".to_owned()));
+        let _ = app.update(Message::PropertyKindSelected(PropertyKind::Choice));
+        for (index, name) in ["Open", "Done"].into_iter().enumerate() {
+            let _ = app.update(Message::PropertyOptionAdded);
+            let _ = app.update(Message::PropertyOptionNameChanged(index, name.to_owned()));
+        }
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert!(!has_property_form(&app));
+        assert_eq!(
+            options_of_property(&app, list_id, 0),
+            vec![(0, "Open"), (1, "Done")]
+        );
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn options_are_left_out_for_another_type() {
+        let (mut app, list_id) = app_with_the_properties_dialog();
+        let _ = app.update(Message::CreatePropertyRequested);
+        let _ = app.update(Message::PropertyNameChanged("Notes".to_owned()));
+        let _ = app.update(Message::PropertyKindSelected(PropertyKind::Choice));
+        let _ = app.update(Message::PropertyOptionAdded);
+        let _ = app.update(Message::PropertyKindSelected(PropertyKind::Text));
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert_eq!(
+            properties_of_list(&app, list_id),
+            vec![("Notes", PropertyKind::Text)]
+        );
+        assert!(options_of_property(&app, list_id, 0).is_empty());
+    }
+
+    #[test]
+    fn adding_an_option_focuses_its_field() {
+        let (mut app, ..) = app_editing_a_choice();
+
+        let task = app.update(Message::PropertyOptionAdded);
+
+        assert_eq!(task.units(), 1);
+        assert_eq!(
+            drafts(&app),
+            vec![(Some(0), "Open"), (Some(1), "Done"), (None, "")]
+        );
+    }
+
+    #[test]
+    fn an_option_moves_up_and_down() {
+        let (mut app, ..) = app_editing_a_choice();
+
+        let _ = app.update(Message::PropertyOptionMovedUp(1));
+        assert_eq!(drafts(&app), vec![(Some(1), "Done"), (Some(0), "Open")]);
+
+        let _ = app.update(Message::PropertyOptionMovedDown(0));
+        assert_eq!(drafts(&app), vec![(Some(0), "Open"), (Some(1), "Done")]);
+    }
+
+    #[test]
+    fn a_position_past_the_options_changes_none_of_them() {
+        let messages = [
+            Message::PropertyOptionMovedUp(0),
+            Message::PropertyOptionMovedDown(1),
+            Message::PropertyOptionMovedUp(9),
+            Message::PropertyOptionMovedDown(usize::MAX),
+            Message::PropertyOptionNameChanged(2, "New".to_owned()),
+            Message::PropertyOptionRemoved(2),
+        ];
+
+        for message in messages {
+            let case = format!("{message:?}");
+            let (mut app, ..) = app_editing_a_choice();
+
+            let _ = app.update(message);
+
+            assert_eq!(
+                drafts(&app),
+                vec![(Some(0), "Open"), (Some(1), "Done")],
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn renaming_and_reordering_options_keeps_the_card_value() {
+        let (mut app, list_id, property_id) = app_editing_a_choice();
+        let _ = app.update(Message::PropertyOptionNameChanged(1, "Closed".to_owned()));
+        let _ = app.update(Message::PropertyOptionMovedUp(1));
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert!(app.pending_action.is_none());
+        assert_eq!(
+            options_of_property(&app, list_id, property_id),
+            vec![(1, "Closed"), (0, "Open")]
+        );
+        assert_eq!(
+            value_of_the_card(&app, list_id, property_id),
+            Some(&PropertyValue::Choice(1))
+        );
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn removing_an_unused_option_asks_nothing() {
+        let (mut app, list_id, property_id) = app_editing_a_choice();
+        let _ = app.update(Message::PropertyOptionRemoved(0));
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert!(app.pending_action.is_none());
+        assert!(!has_property_form(&app));
+        assert_eq!(
+            options_of_property(&app, list_id, property_id),
+            vec![(1, "Done")]
+        );
+        assert_eq!(
+            value_of_the_card(&app, list_id, property_id),
+            Some(&PropertyValue::Choice(1))
+        );
+    }
+
+    #[test]
+    fn removing_a_used_option_asks_before_saving() {
+        let (mut app, list_id, property_id) = app_editing_a_choice();
+        let _ = app.update(Message::PropertyOptionRemoved(1));
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert!(matches!(
+            app.pending_action,
+            Some(PendingAction::DeletePropertyOptions { card_count: 1 })
+        ));
+        assert_eq!(options_of_property(&app, list_id, property_id).len(), 2);
+        assert!(!app.dirty);
+
+        let _ = app.update(Message::PendingActionConfirmed);
+
+        assert!(!has_property_form(&app));
+        assert_eq!(
+            options_of_property(&app, list_id, property_id),
+            vec![(0, "Open")]
+        );
+        assert_eq!(value_of_the_card(&app, list_id, property_id), None);
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn cancelling_that_question_keeps_the_draft_and_the_values() {
+        let (mut app, list_id, property_id) = app_editing_a_choice();
+        let _ = app.update(Message::PropertyOptionRemoved(1));
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        let _ = app.update(Message::PendingActionCancelled);
+
+        assert!(app.pending_action.is_none());
+        assert_eq!(drafts(&app), vec![(Some(0), "Open")]);
+        assert_eq!(options_of_property(&app, list_id, property_id).len(), 2);
+        assert_eq!(
+            value_of_the_card(&app, list_id, property_id),
+            Some(&PropertyValue::Choice(1))
+        );
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn the_question_about_options_counts_the_cards() {
+        let lists = ListManager::new();
+        let cases = [
+            (
+                1,
+                "1 card uses the deleted options and will lose its value. This cannot be undone.",
+            ),
+            (
+                3,
+                "3 cards use the deleted options and will lose their value. This cannot be undone.",
+            ),
+        ];
+
+        for (card_count, message) in cases {
+            let action = PendingAction::DeletePropertyOptions { card_count };
+
+            assert_eq!(
+                confirmation_text(&lists, &action),
+                Some(("Delete options?", message.to_owned()))
+            );
+        }
+    }
+
+    #[test]
+    fn a_rejected_choice_says_why_until_the_next_change() {
+        let (mut app, list_id, property_id) = app_editing_a_choice();
+        // Also without the option that the card uses: nothing to ask about.
+        let _ = app.update(Message::PropertyOptionRemoved(1));
+        let _ = app.update(Message::PropertyOptionRemoved(0));
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert!(app.pending_action.is_none());
+        assert_eq!(
+            property_form(&app)
+                .error
+                .as_ref()
+                .and_then(options_error_text),
+            Some("Add at least one option")
+        );
+
+        let _ = app.update(Message::PropertyOptionAdded);
+        assert!(property_form(&app).error.is_none());
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+        assert_eq!(
+            property_form(&app)
+                .error
+                .as_ref()
+                .and_then(options_error_text),
+            Some("Every option needs a name")
+        );
+
+        let _ = app.update(Message::PropertyOptionNameChanged(0, "New".to_owned()));
+        assert!(property_form(&app).error.is_none());
+        assert_eq!(options_of_property(&app, list_id, property_id).len(), 2);
+        assert!(!app.dirty);
     }
 
     #[test]
