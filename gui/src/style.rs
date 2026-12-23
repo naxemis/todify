@@ -23,6 +23,7 @@
 //! hovered one, and a disabled widget looks like an active one.
 
 pub mod button;
+pub mod checkbox;
 pub mod container;
 pub mod context_menu;
 pub mod dropdown;
@@ -82,10 +83,8 @@ pub const DROPDOWN_WIDTH: f32 = 200.0;
 #[allow(dead_code, reason = "`pick_list` of Iced has no setting for this gap")]
 pub const DROPDOWN_HANDLE_GAP: f32 = 8.0;
 /// Side of the checkbox square.
-#[allow(dead_code, reason = "the checkbox of the card form is not built yet")]
 pub const CHECKBOX_SIZE: f32 = 16.0;
 /// Between the checkbox square and its label.
-#[allow(dead_code, reason = "the checkbox of the card form is not built yet")]
 pub const CHECKBOX_GAP: f32 = 8.0;
 /// Width of the context menu.
 pub const CONTEXT_MENU_WIDTH: f32 = 160.0;
@@ -129,7 +128,6 @@ pub const BUTTON_RADIUS: f32 = 6.0;
 pub const DROPDOWN_RADIUS: f32 = 6.0;
 /// Text field, e.g. the list name.
 pub const TEXT_FIELD_RADIUS: f32 = 6.0;
-#[allow(dead_code, reason = "the checkbox of the card form is not built yet")]
 pub const CHECKBOX_RADIUS: f32 = 4.0;
 pub const CONTEXT_MENU_RADIUS: f32 = 6.0;
 /// Sidebar and table rows.

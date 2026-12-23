@@ -2,12 +2,16 @@
 // AGPL 3.0
 
 //! How the card properties of a list are worded. Core has no texts for the user,
-//! so the labels of the types and the messages about rejected options are here.
+//! so the labels of the types and priorities and the messages about rejected
+//! options and values are here.
 
 use std::fmt;
 
 use todify_core::errors::property_error::PropertyError;
-use todify_core::models::property::PropertyKind;
+use todify_core::models::property::{Property, PropertyKind};
+use todify_core::models::property_value::Priority;
+
+use crate::app::FieldValue;
 
 /// The name of a property type, as in `KIND_LABELS` of
 /// `mockups/src/overlays/PropertyFormDialog.vue`.
@@ -66,5 +70,83 @@ impl KindOption {
 impl fmt::Display for KindOption {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(kind_label(self.0))
+    }
+}
+
+/// The name of a priority.
+pub(crate) fn priority_label(priority: Priority) -> &'static str {
+    match priority {
+        Priority::Low => "Low",
+        Priority::Medium => "Medium",
+        Priority::High => "High",
+    }
+}
+
+/// What the card dialog says under a field that core rejects. `None` for the
+/// errors that no field causes.
+pub(crate) fn value_error_text(error: &PropertyError) -> Option<&'static str> {
+    // No `_` arm: a new error must not compile until this is decided for it.
+    match error {
+        PropertyError::InvalidNumber => Some("Enter a whole number"),
+        PropertyError::InvalidDate => Some("Use the format YYYY-MM-DD"),
+        PropertyError::PropertyNotFound
+        | PropertyError::EmptyName
+        | PropertyError::EmptyOptionName
+        | PropertyError::NoOptions
+        | PropertyError::UnexpectedOptions
+        | PropertyError::UnknownOptionId
+        | PropertyError::DuplicateOptionId
+        | PropertyError::PropertyIdLimitReached
+        | PropertyError::OptionIdLimitReached
+        | PropertyError::WrongKind
+        | PropertyError::CardNotFound => None,
+    }
+}
+
+/// An entry of the dropdown of a priority or a choice field: what the field
+/// holds when it is chosen, and the label it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ValueEntry<'a> {
+    pub(crate) value: FieldValue,
+    label: &'a str,
+}
+
+/// The label of the entry that leaves the card without a value.
+const NONE_LABEL: &str = "None";
+
+impl<'a> ValueEntry<'a> {
+    /// "None", then the priorities from the lowest. Core has no list of them, so
+    /// a new one has to be added here by hand.
+    pub(crate) fn priorities() -> Vec<Self> {
+        let none = Self {
+            value: FieldValue::Priority(None),
+            label: NONE_LABEL,
+        };
+        let priorities = [Priority::Low, Priority::Medium, Priority::High].map(|priority| Self {
+            value: FieldValue::Priority(Some(priority)),
+            label: priority_label(priority),
+        });
+
+        std::iter::once(none).chain(priorities).collect()
+    }
+
+    /// "None", then the options of `property` in their order.
+    pub(crate) fn options(property: &'a Property) -> Vec<Self> {
+        let none = Self {
+            value: FieldValue::Choice(None),
+            label: NONE_LABEL,
+        };
+        let options = property.get_options().iter().map(|option| Self {
+            value: FieldValue::Choice(Some(option.get_id())),
+            label: option.get_name(),
+        });
+
+        std::iter::once(none).chain(options).collect()
+    }
+}
+
+impl fmt::Display for ValueEntry<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.label)
     }
 }

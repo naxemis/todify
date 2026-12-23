@@ -11,6 +11,7 @@ use iced::{
     window,
 };
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +21,10 @@ use todify_core::helpers::directory_sync::DirectorySync;
 use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
-use todify_core::models::property::{OptionDraft, PropertyKind};
+use todify_core::models::card::Card;
+use todify_core::models::list::List;
+use todify_core::models::property::{OptionDraft, Property, PropertyKind};
+use todify_core::models::property_value::{Priority, PropertyValue};
 
 use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, list_name, properties, property_form,
@@ -158,8 +162,11 @@ pub enum Message {
     CardNameChanged(String),
     /// The user acted in the card description field; holds the editor action.
     CardDescriptionEdited(text_editor::Action),
+    /// The user changed the field of a property in the card dialog; holds the
+    /// property ID first and the new content of the field second.
+    CardPropertyChanged(u16, FieldValue),
     /// The user confirmed the card dialog, with its button or Enter in the
-    /// name field.
+    /// name field or in a text field of a property.
     CardFormSubmitted,
     /// The user closed the card dialog without saving.
     CardFormCancelled,
@@ -314,6 +321,78 @@ pub(crate) struct CardForm {
     /// The text of the description field, not yet saved to the lists. It is
     /// the state of the `text_editor` widget, which the view only borrows.
     pub(crate) description: text_editor::Content,
+    /// The fields of the properties of the list, by property ID, not yet saved
+    /// to the lists. Their names, types and options stay in the list.
+    pub(crate) fields: BTreeMap<u16, PropertyField>,
+}
+
+/// The field of one property in the card dialog.
+pub(crate) struct PropertyField {
+    /// What the field holds.
+    pub(crate) value: FieldValue,
+    /// Why the last submit rejected the field. The next change of the field
+    /// clears it.
+    pub(crate) error: Option<PropertyError>,
+}
+
+/// What a property field of the card dialog holds. It is not a `PropertyValue`:
+/// a field can be empty, or hold a text that is no number or date yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FieldValue {
+    /// The text of a text, number or date field.
+    Text(String),
+    /// The chosen priority, `None` for "None".
+    Priority(Option<Priority>),
+    /// Whether the box is checked.
+    Checked(bool),
+    /// The ID of the chosen option, `None` for "None".
+    Choice(Option<u16>),
+}
+
+impl FieldValue {
+    /// The content of the field of `property` on a card with `value`. Without a
+    /// value the field is empty, and also with one of another type or of an
+    /// option that the property does not have.
+    fn new(property: &Property, value: Option<&PropertyValue>) -> Self {
+        match (property.get_kind(), value) {
+            (PropertyKind::Text, Some(PropertyValue::Text(text))) => Self::Text(text.clone()),
+            (PropertyKind::Number, Some(PropertyValue::Number(number))) => {
+                Self::Text(number.to_string())
+            }
+            // A date writes itself as `YYYY-MM-DD`, the way core reads it.
+            (PropertyKind::Date, Some(PropertyValue::Date(date))) => Self::Text(date.to_string()),
+            (PropertyKind::Text | PropertyKind::Number | PropertyKind::Date, _) => {
+                Self::Text(String::new())
+            }
+            (PropertyKind::Priority, Some(&PropertyValue::Priority(priority))) => {
+                Self::Priority(Some(priority))
+            }
+            (PropertyKind::Priority, _) => Self::Priority(None),
+            (PropertyKind::Bool, value) => Self::Checked(value == Some(&PropertyValue::Bool(true))),
+            (PropertyKind::Choice, Some(&PropertyValue::Choice(id)))
+                if property.get_option_by_id(id).is_some() =>
+            {
+                Self::Choice(Some(id))
+            }
+            (PropertyKind::Choice, _) => Self::Choice(None),
+        }
+    }
+
+    /// The value to save for a property of `kind`, `None` to save none. Fails
+    /// for a text that is not a number or a date where one is needed.
+    fn to_property_value(
+        &self,
+        kind: PropertyKind,
+    ) -> Result<Option<PropertyValue>, PropertyError> {
+        match *self {
+            // `parse` also trims the text, which saving a value does not.
+            Self::Text(ref text) => PropertyValue::parse(kind, text),
+            Self::Priority(priority) => Ok(priority.map(PropertyValue::Priority)),
+            // Core saves `false` as no value.
+            Self::Checked(checked) => Ok(Some(PropertyValue::Bool(checked))),
+            Self::Choice(option_id) => Ok(option_id.map(PropertyValue::Choice)),
+        }
+    }
 }
 
 /// What the property dialog does when it is submitted.
@@ -917,10 +996,18 @@ impl App {
                 Task::none()
             }
             Message::CreateCardRequested(list_id, column_id) => {
+                let fields = self
+                    .lists
+                    .as_ref()
+                    .and_then(|lists| lists.get_by_id(list_id))
+                    .map(|list| property_fields(list, None))
+                    .unwrap_or_default();
+
                 self.card_form = Some(CardForm {
                     mode: CardFormMode::Create(list_id, column_id),
                     name: String::new(),
                     description: text_editor::Content::new(),
+                    fields,
                 });
                 operation::focus(card_form::CARD_NAME_ID)
             }
@@ -947,6 +1034,14 @@ impl App {
             Message::CardDescriptionEdited(action) => {
                 if let Some(form) = &mut self.card_form {
                     form.description.perform(action);
+                }
+                Task::none()
+            }
+            Message::CardPropertyChanged(property_id, value) => {
+                if let Some(form) = &mut self.card_form
+                    && let Some(field) = form.fields.get_mut(&property_id)
+                {
+                    *field = PropertyField { value, error: None };
                 }
                 Task::none()
             }
@@ -1301,7 +1396,13 @@ impl App {
         }
 
         if let Some(form) = &self.card_form {
-            layers = layers.push(card_form::view(palette, form));
+            let (CardFormMode::Create(list_id, _) | CardFormMode::Edit(list_id, _, _)) = form.mode;
+            let properties = lists
+                .get_by_id(list_id)
+                .map(|list| list.get_all_properties())
+                .unwrap_or_default();
+
+            layers = layers.push(card_form::view(palette, form, properties));
         }
 
         let question = self
@@ -1523,17 +1624,21 @@ impl App {
     }
 
     /// Closes the context menu and opens the card dialog with the current
-    /// name and description of the card, then focuses the name field. Does
-    /// nothing more when the list, the column or the card does not exist.
+    /// name, description and property values of the card, then focuses the
+    /// name field. Does nothing more when the list, the column or the card does
+    /// not exist.
     fn request_card_edit(&mut self, list_id: u16, column_id: u8, card_id: u16) -> Task<Message> {
         self.context_menu = None;
 
-        let Some(card) = self
+        let Some(list) = self
             .lists
             .as_ref()
             .and_then(|lists| lists.get_by_id(list_id))
-            .and_then(|list| list.get_card_by_id(column_id, card_id))
         else {
+            return Task::none();
+        };
+
+        let Some(card) = list.get_card_by_id(column_id, card_id) else {
             return Task::none();
         };
 
@@ -1541,14 +1646,16 @@ impl App {
             mode: CardFormMode::Edit(list_id, column_id, card_id),
             name: card.get_name().to_owned(),
             description: text_editor::Content::with_text(card.get_description()),
+            fields: property_fields(list, Some(card)),
         });
 
         operation::focus(card_form::CARD_NAME_ID)
     }
 
-    /// Creates or edits the card with the texts from the dialog and closes the
-    /// dialog. When the name is rejected, or the list, the column or the card
-    /// does not exist, the dialog stays open.
+    /// Creates or edits the card with the texts and the property values from
+    /// the dialog and closes the dialog. When a property field or the name is
+    /// rejected, or the list, the column or the card does not exist, the dialog
+    /// stays open.
     fn submit_card_form(&mut self) {
         let (Some(lists), Some(form)) = (&mut self.lists, &mut self.card_form) else {
             return;
@@ -1559,6 +1666,30 @@ impl App {
         let Some(list) = lists.get_mut_by_id(list_id) else {
             return;
         };
+
+        // Every field is read before anything changes, so a wrong number or
+        // date leaves the card as it was, or creates none.
+        let mut values = Vec::new();
+        let mut rejected = false;
+
+        for property in list.get_all_properties() {
+            let Some(field) = form.fields.get_mut(&property.get_id()) else {
+                continue;
+            };
+
+            match field.value.to_property_value(property.get_kind()) {
+                Ok(value) => values.push((property.get_id(), value)),
+                // The loop goes on, so every wrong field gets its message.
+                Err(error) => {
+                    field.error = Some(error);
+                    rejected = true;
+                }
+            }
+        }
+
+        if rejected {
+            return;
+        }
 
         // The name goes first: when core rejects it, nothing has changed yet.
         let named = match form.mode {
@@ -1575,8 +1706,8 @@ impl App {
             return;
         };
 
-        // The card exists from here on. If the description fails, the dialog
-        // stays open with its texts, and because it now edits that card,
+        // The card exists from here on. If the description or a value fails, the
+        // dialog stays open with its texts, and because it now edits that card,
         // another submit cannot add a second one.
         form.mode = CardFormMode::Edit(list_id, column_id, card_id);
 
@@ -1585,14 +1716,19 @@ impl App {
         // empty editor gives an empty string, so there is nothing to undo.
         let description = form.description.text();
 
-        if list
+        let stored = list
             .change_card_description(column_id, card_id, &description)
             .is_ok()
-        {
+            && values.into_iter().all(|(property_id, value)| {
+                list.set_card_value(column_id, card_id, property_id, value)
+                    .is_ok()
+            });
+
+        if stored {
             self.card_form = None;
         }
 
-        // Also when the description failed: the name is already stored. At the
+        // Also when the rest failed: the name is already stored. At the
         // end, because the method borrows all of `self`, and `list` and `form`
         // borrow parts of it until here.
         self.mark_changed();
@@ -2301,6 +2437,23 @@ impl App {
     }
 }
 
+/// The fields of the card dialog: one for each property of `list`, with the
+/// values of `card`. `None` stands for a new card, whose fields are empty.
+fn property_fields(list: &List, card: Option<&Card>) -> BTreeMap<u16, PropertyField> {
+    list.get_all_properties()
+        .into_iter()
+        .map(|property| {
+            let value = card.and_then(|card| card.get_value(property.get_id()));
+            let field = PropertyField {
+                value: FieldValue::new(property, value),
+                error: None,
+            };
+
+            (property.get_id(), field)
+        })
+        .collect()
+}
+
 /// Whether going from the place `current` to the place `new` agrees with
 /// `movement`, the cursor movement along the axis of those places. No movement
 /// on that axis allows both directions: otherwise entering a card from the
@@ -2511,9 +2664,8 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
     use tempfile::TempDir;
-    use todify_core::models::property_value::PropertyValue;
 
-    use crate::widgets::property::options_error_text;
+    use crate::widgets::property::{options_error_text, value_error_text};
 
     /// The message for a press of the key `code` that types `letter`.
     fn press(letter: &str, code: Code, modifiers: Modifiers, repeat: bool) -> Option<Message> {
@@ -4402,5 +4554,256 @@ mod tests {
         assert_eq!(task.units(), 0);
         assert_eq!(app.mode, WorkingMode::ReadOnly);
         assert!(app.local_storage.is_none());
+    }
+
+    /// The IDs of the properties of [`app_with_every_property`].
+    struct PropertyIds {
+        text: u16,
+        number: u16,
+        date: u16,
+        priority: u16,
+        checkbox: u16,
+        choice: u16,
+    }
+
+    /// As [`app_with_a_card`] in normal mode, with one property of each type in
+    /// the list and none filled in. The choice has the options `Open` (ID 0)
+    /// and `Done` (ID 1).
+    fn app_with_every_property() -> (App, u16, u8, u16, PropertyIds) {
+        let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+        let lists = app.lists.as_mut().unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let options = ["Open", "Done"].map(|name| OptionDraft {
+            id: None,
+            name: name.to_owned(),
+        });
+        let mut add = |name: &str, kind: PropertyKind| {
+            let drafts: &[OptionDraft] = if kind == PropertyKind::Choice {
+                &options
+            } else {
+                &[]
+            };
+            list.add_property(name, kind, drafts).unwrap()
+        };
+        let ids = PropertyIds {
+            text: add("Notes", PropertyKind::Text),
+            number: add("Estimate", PropertyKind::Number),
+            date: add("Deadline", PropertyKind::Date),
+            priority: add("Priority", PropertyKind::Priority),
+            checkbox: add("Paid", PropertyKind::Bool),
+            choice: add("Status", PropertyKind::Choice),
+        };
+
+        (app, list_id, column_id, card_id, ids)
+    }
+
+    /// The value of a date property for `YYYY-MM-DD`.
+    fn date_value(input: &str) -> PropertyValue {
+        PropertyValue::parse(PropertyKind::Date, input)
+            .unwrap()
+            .unwrap()
+    }
+
+    /// Types `text` into the field of the property in the card dialog.
+    fn type_value(app: &mut App, property_id: u16, text: &str) {
+        let value = FieldValue::Text(text.to_owned());
+        let _ = app.update(Message::CardPropertyChanged(property_id, value));
+    }
+
+    /// The field of the property in the open card dialog.
+    fn card_field(app: &App, property_id: u16) -> &PropertyField {
+        &app.card_form.as_ref().unwrap().fields[&property_id]
+    }
+
+    /// The cards of the only column of the list `list_id`.
+    fn cards_of_list(app: &App, list_id: u16) -> Vec<&Card> {
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+
+        list.get_all_columns()[0].get_all_cards()
+    }
+
+    #[test]
+    fn creating_a_card_saves_its_values() {
+        let (mut app, list_id, column_id, _, ids) = app_with_every_property();
+        let _ = app.update(Message::CreateCardRequested(list_id, column_id));
+        let _ = app.update(Message::CardNameChanged("New".to_owned()));
+        type_value(&mut app, ids.text, "  A note  ");
+        type_value(&mut app, ids.number, "-3");
+        type_value(&mut app, ids.date, "2026-12-31");
+        for (id, value) in [
+            (ids.priority, FieldValue::Priority(Some(Priority::High))),
+            (ids.checkbox, FieldValue::Checked(true)),
+            (ids.choice, FieldValue::Choice(Some(1))),
+        ] {
+            let _ = app.update(Message::CardPropertyChanged(id, value));
+        }
+
+        let _ = app.update(Message::CardFormSubmitted);
+
+        assert!(app.card_form.is_none());
+        assert!(app.dirty);
+        let card = cards_of_list(&app, list_id)[1];
+        let expected = [
+            (ids.text, PropertyValue::Text("A note".to_owned())),
+            (ids.number, PropertyValue::Number(-3)),
+            (ids.date, date_value("2026-12-31")),
+            (ids.priority, PropertyValue::Priority(Priority::High)),
+            (ids.checkbox, PropertyValue::Bool(true)),
+            (ids.choice, PropertyValue::Choice(1)),
+        ];
+        for (id, value) in expected {
+            assert_eq!(card.get_value(id), Some(&value));
+        }
+    }
+
+    #[test]
+    fn empty_fields_clear_the_values_of_the_edited_card() {
+        let (mut app, list_id, column_id, card_id, ids) = app_with_every_property();
+        let lists = app.lists.as_mut().unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let values = [
+            (ids.text, PropertyValue::Text("A note".to_owned())),
+            (ids.number, PropertyValue::Number(3)),
+            (ids.date, date_value("2026-12-31")),
+            (ids.priority, PropertyValue::Priority(Priority::Low)),
+            (ids.checkbox, PropertyValue::Bool(true)),
+            (ids.choice, PropertyValue::Choice(0)),
+        ];
+        for (id, value) in values {
+            list.set_card_value(column_id, card_id, id, Some(value))
+                .unwrap();
+        }
+
+        let _ = app.update(Message::EditCardRequested(list_id, column_id, card_id));
+
+        let filled = [
+            (ids.text, FieldValue::Text("A note".to_owned())),
+            (ids.number, FieldValue::Text("3".to_owned())),
+            (ids.date, FieldValue::Text("2026-12-31".to_owned())),
+            (ids.priority, FieldValue::Priority(Some(Priority::Low))),
+            (ids.checkbox, FieldValue::Checked(true)),
+            (ids.choice, FieldValue::Choice(Some(0))),
+        ];
+        for (id, value) in filled {
+            assert_eq!(card_field(&app, id).value, value);
+        }
+
+        for id in [ids.text, ids.number, ids.date] {
+            type_value(&mut app, id, "  ");
+        }
+        for (id, value) in [
+            (ids.priority, FieldValue::Priority(None)),
+            (ids.checkbox, FieldValue::Checked(false)),
+            (ids.choice, FieldValue::Choice(None)),
+        ] {
+            let _ = app.update(Message::CardPropertyChanged(id, value));
+        }
+        let _ = app.update(Message::CardFormSubmitted);
+
+        assert!(app.card_form.is_none());
+        let card = cards_of_list(&app, list_id)[0];
+        for id in [
+            ids.text,
+            ids.number,
+            ids.date,
+            ids.priority,
+            ids.checkbox,
+            ids.choice,
+        ] {
+            assert_eq!(card.get_value(id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_wrong_date_creates_no_card_until_it_is_fixed() {
+        let (mut app, list_id, column_id, _, ids) = app_with_every_property();
+        let _ = app.update(Message::CreateCardRequested(list_id, column_id));
+        let _ = app.update(Message::CardNameChanged("New".to_owned()));
+        type_value(&mut app, ids.date, "2026-02-30");
+
+        let _ = app.update(Message::CardFormSubmitted);
+
+        assert_eq!(
+            card_field(&app, ids.date)
+                .error
+                .as_ref()
+                .and_then(value_error_text),
+            Some("Use the format YYYY-MM-DD")
+        );
+        assert_eq!(cards_of_list(&app, list_id).len(), 1);
+        assert!(!app.dirty);
+
+        type_value(&mut app, ids.date, "2026-02-28");
+        assert!(card_field(&app, ids.date).error.is_none());
+        let _ = app.update(Message::CardFormSubmitted);
+
+        assert!(app.card_form.is_none());
+        let cards = cards_of_list(&app, list_id);
+        assert_eq!(cards.len(), 2);
+        assert_eq!(
+            cards[1].get_value(ids.date),
+            Some(&date_value("2026-02-28"))
+        );
+    }
+
+    #[test]
+    fn a_wrong_number_leaves_the_edited_card_unchanged() {
+        let (mut app, list_id, column_id, card_id, ids) = app_with_every_property();
+        let _ = app.update(Message::EditCardRequested(list_id, column_id, card_id));
+        let _ = app.update(Message::CardNameChanged("Renamed".to_owned()));
+        type_value(&mut app, ids.text, "A note");
+        type_value(&mut app, ids.number, "2.5");
+        type_value(&mut app, ids.date, "31.12.2026");
+
+        let _ = app.update(Message::CardFormSubmitted);
+
+        // Every wrong field has its message, the others have none.
+        assert_eq!(
+            card_field(&app, ids.number)
+                .error
+                .as_ref()
+                .and_then(value_error_text),
+            Some("Enter a whole number")
+        );
+        assert!(card_field(&app, ids.date).error.is_some());
+        assert!(card_field(&app, ids.text).error.is_none());
+        let card = cards_of_list(&app, list_id)[0];
+        assert_eq!(card.get_name(), "Card");
+        assert_eq!(card.get_value(ids.text), None);
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn a_value_that_fits_no_entry_leaves_the_field_empty() {
+        let (app, list_id, _, _, ids) = app_with_every_property();
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+        let cases = [
+            (
+                ids.choice,
+                PropertyValue::Choice(9),
+                FieldValue::Choice(None),
+            ),
+            (
+                ids.priority,
+                PropertyValue::Choice(0),
+                FieldValue::Priority(None),
+            ),
+            (
+                ids.number,
+                PropertyValue::Text("3".to_owned()),
+                FieldValue::Text(String::new()),
+            ),
+            (
+                ids.checkbox,
+                PropertyValue::Number(1),
+                FieldValue::Checked(false),
+            ),
+        ];
+
+        for (id, value, expected) in cases {
+            let property = list.get_property_by_id(id).unwrap();
+
+            assert_eq!(FieldValue::new(property, Some(&value)), expected, "{id}");
+        }
     }
 }

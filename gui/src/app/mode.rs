@@ -63,6 +63,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::ColumnNameChanged(_)
         | Message::CardNameChanged(_)
         | Message::CardDescriptionEdited(_)
+        | Message::CardPropertyChanged(..)
         | Message::ListFormSubmitted
         | Message::ColumnFormSubmitted
         | Message::CardFormSubmitted
@@ -114,6 +115,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::FieldValue;
     use crate::style::ThemeId;
     use iced::widget::text_editor;
     use todify_core::helpers::load_outcome::LoadOutcome;
@@ -150,6 +152,7 @@ mod tests {
             Message::ColumnNameChanged("Name".to_owned()),
             Message::CardNameChanged("Name".to_owned()),
             Message::CardDescriptionEdited(text_editor::Action::SelectAll),
+            Message::CardPropertyChanged(0, FieldValue::Checked(true)),
             Message::ListFormSubmitted,
             Message::ColumnFormSubmitted,
             Message::CardFormSubmitted,
