@@ -24,7 +24,7 @@ use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, list_name, toast, unsaved_changes,
 };
 use crate::preferences::Preferences;
-use crate::screens::{home, list, settings};
+use crate::screens::{home, list, settings, welcome};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
 use autosave::AutosaveTimer;
@@ -1024,10 +1024,17 @@ impl App {
 
         let content: Element<'_, Message> = match &self.lists {
             Some(lists) => self.window_content(lists),
-            // Without lists there is only the error that stopped the start, or
-            // nothing while they load.
-            // Full Release (screens/welcome): the loading screen goes here.
-            None => self.error_layer().unwrap_or_else(|| space().into()),
+            // Without lists there is the loading screen, and over it the error
+            // that stopped the start.
+            None => {
+                let mut layers = stack![welcome::view(palette)];
+
+                if let Some(layer) = self.error_layer() {
+                    layers = layers.push(layer);
+                }
+
+                layers.into()
+            }
         };
 
         container(content)
