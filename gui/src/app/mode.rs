@@ -28,7 +28,9 @@ impl WorkingMode {
 
 /// Whether `message` can do no harm in read-only mode. Every variant is listed,
 /// so a new one does not compile without a decision.
-// `feat/gui-settings` decides whether read-only mode may save preferences.
+// `ThemeSelected` passes: read-only mode changes the theme of its window, and
+// the save of the preferences checks the mode. After the window takes over the
+// lock, that theme stays and is saved with the next choice.
 fn allowed_in_read_only(message: &Message) -> bool {
     match message {
         // They change the lists or open a way to change them;
@@ -77,6 +79,8 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::QuitRequested
         | Message::HomeOpened
         | Message::SettingsOpened
+        | Message::SettingsClosed
+        | Message::ThemeSelected(_)
         | Message::ListSelected(_)
         | Message::CursorMoved(_)
         | Message::ContextMenuClosed
@@ -96,6 +100,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::ThemeId;
     use iced::widget::text_editor;
     use todify_core::helpers::load_outcome::LoadOutcome;
 
@@ -147,6 +152,8 @@ mod tests {
         let messages = [
             Message::ListSelected(1),
             Message::HomeOpened,
+            Message::SettingsClosed,
+            Message::ThemeSelected(ThemeId::Light),
             Message::RefreshRequested,
             Message::AutoRefreshDue,
             Message::ListsRefreshed(Ok(LoadOutcome::Missing), None),

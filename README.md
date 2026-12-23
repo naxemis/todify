@@ -43,7 +43,7 @@ The author chose the color palettes and decided how each part should look and be
 - [ ] Add, delete, and rename card properties (e.g. deadline date, priority, etc.)
 - [ ] Sort cards by their properties
 - [ ] Welcome screen
-- [ ] Settings screen and user preferences
+- [x] Settings screen and user preferences
 - [x] Read-only mode and working with a corrupt lists file
 - [ ] Autosave after a period of inactivity
 - [x] Single-instance lock

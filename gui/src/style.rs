@@ -22,10 +22,6 @@
 //! The mockups define only rest and hover, so a pressed widget looks like a
 //! hovered one, and a disabled widget looks like an active one.
 
-// Not used yet: the Settings screen's spacing, dropdown and theme choice
-// (`feat/gui-settings`). Remove this once that screen is in.
-#![allow(dead_code)]
-
 pub mod button;
 pub mod container;
 pub mod context_menu;
@@ -37,6 +33,7 @@ pub mod text_editor;
 pub mod text_field;
 
 use iced::{Color, Font, Shadow, Vector, color, font::Weight};
+use serde::{Deserialize, Serialize};
 
 // Spacing and sizes (theme-independent)
 
@@ -81,6 +78,8 @@ pub const BUTTON_GAP: f32 = 8.0;
 /// Width of the dropdown field and its menu.
 pub const DROPDOWN_WIDTH: f32 = 200.0;
 /// Between the dropdown value and its arrow.
+// Not `expect`: the token test uses it, so in the tests it is not dead.
+#[allow(dead_code, reason = "`pick_list` of Iced has no setting for this gap")]
 pub const DROPDOWN_HANDLE_GAP: f32 = 8.0;
 /// Width of the context menu.
 pub const CONTEXT_MENU_WIDTH: f32 = 160.0;
@@ -355,8 +354,10 @@ pub const HIGH_CONTRAST: Palette = Palette {
 
 /// The themes offered in the Settings screen.
 ///
-/// The display order and the labels follow `mockups/src/fixtures/themes.js`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The display order and the labels follow `mockups/src/fixtures/themes.js`, and
+/// so do the IDs under which a theme is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ThemeId {
     /// The default theme.
     #[default]

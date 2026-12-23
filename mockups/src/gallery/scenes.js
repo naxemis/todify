@@ -460,6 +460,29 @@ const autosaveErrorToastExpanded = toastOverlay({
   detailExpanded: true,
 });
 
+const settingsLoadErrorToast = toastOverlay({
+  title: 'Could not load settings',
+  message:
+    'Todify is using the default settings. The settings file is damaged or cannot be read.',
+  detail: `${DATA_DIR}preferences.json: expected value at line 1 column 1`,
+});
+
+const settingsLoadErrorToastExpanded = toastOverlay({
+  ...settingsLoadErrorToast.props,
+  detailExpanded: true,
+});
+
+const settingsSaveErrorToast = toastOverlay({
+  title: 'Could not save settings',
+  message: 'The new theme stays until you close Todify. Choose it again to retry.',
+  detail: `${DATA_DIR}temp_preferences.json: Permission denied (os error 13)`,
+});
+
+const settingsSaveErrorToastExpanded = toastOverlay({
+  ...settingsSaveErrorToast.props,
+  detailExpanded: true,
+});
+
 /**
  * Builds a Welcome scene.
  *
@@ -706,6 +729,18 @@ const records = [
   settingsScene('settings', 'Settings'),
   settingsScene('settings-theme-menu-open', 'Settings · theme menu', { themeMenuOpen: true }),
   settingsScene('settings-long-path', 'Settings · long path', { dataPath: LONG_DATA_PATH }),
+  settingsScene('settings-load-error', 'Settings · load error', {
+    overlay: settingsLoadErrorToast,
+  }),
+  settingsScene('settings-load-error-details', 'Settings · load error, details', {
+    overlay: settingsLoadErrorToastExpanded,
+  }),
+  settingsScene('settings-save-error', 'Settings · save error', {
+    overlay: settingsSaveErrorToast,
+  }),
+  settingsScene('settings-save-error-details', 'Settings · save error, details', {
+    overlay: settingsSaveErrorToastExpanded,
+  }),
 ];
 
 const ids = new Set();

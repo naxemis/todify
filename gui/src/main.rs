@@ -2,11 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/gui-settings
-// todo(screens/settings): Add the settings screen state, messages and view.
-// todo(preferences): Save the chosen theme and load it at startup.
-// todo(widgets/sidebar): Show the settings button again.
-
 // Branch: feat/gui-welcome
 // todo(screens/welcome): Add the welcome screen state, messages and view.
 
