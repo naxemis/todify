@@ -90,6 +90,18 @@ impl LocalStorage {
         Self::with_data_directory(data_directory)
     }
 
+    /// Returns the path of `lists.json` in the platform data directory.
+    ///
+    /// Only builds the path: nothing is created, opened or locked. It needs no storage, so
+    /// it also works while another instance holds the lock.
+    ///
+    /// Returns [`StorageError::DataDirectoryNotFound`] if the data directory cannot be
+    /// determined.
+    pub fn default_lists_path() -> Result<PathBuf, StorageError> {
+        let data_directory = data_dir().ok_or(StorageError::DataDirectoryNotFound)?;
+        Ok(Self::lists_path_in(&data_directory))
+    }
+
     /// Saves `manager` to `lists.json`.
     ///
     /// An existing `lists.json` is backed up first. A valid one is copied to
@@ -260,6 +272,13 @@ impl LocalStorage {
         }
     }
 
+    /// The path of `lists.json` in the `todify` subdirectory of `data_directory`.
+    fn lists_path_in(data_directory: &Path) -> PathBuf {
+        data_directory
+            .join(Self::APP_DIRECTORY_NAME)
+            .join(Self::LISTS_FILE_NAME)
+    }
+
     /// Creates `path` and any missing parent directories.
     ///
     /// Returns [`StorageError::Io`] with `path` if the directory cannot be created.
@@ -316,7 +335,7 @@ impl LocalStorage {
     /// be opened or locked.
     pub fn with_data_directory(data_directory: PathBuf) -> Result<Self, StorageError> {
         let app_directory = data_directory.join(Self::APP_DIRECTORY_NAME);
-        let lists_path = app_directory.join(Self::LISTS_FILE_NAME);
+        let lists_path = Self::lists_path_in(&data_directory);
         let temp_lists_path = app_directory.join("temp_lists.json");
         let presave_lists_path = app_directory.join(Self::PRESAVE_LISTS_FILE_NAME);
         let temp_presave_lists_path = app_directory.join("temp_presave_lists.json");
@@ -691,6 +710,16 @@ mod tests {
             },
             DirectorySync::Done => panic!("Expected Failed, got Done"),
         }
+    }
+
+    #[test]
+    fn lists_path_matches_the_storage_and_building_it_creates_nothing() {
+        let temp = TempDir::new().unwrap();
+
+        let lists_path = LocalStorage::lists_path_in(temp.path());
+
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+        assert_eq!(lists_path, storage(&temp).lists_path);
     }
 
     #[test]
