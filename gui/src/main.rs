@@ -2,9 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/gui-welcome
-// todo(screens/welcome): Add the welcome screen state, messages and view.
-
 // Branch: feat/card-properties (mockups first)
 // todo(core/models/card): Add card properties, and decide whether they need a new format version.
 
