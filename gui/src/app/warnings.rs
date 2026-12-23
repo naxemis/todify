@@ -26,6 +26,9 @@ pub(super) enum Warning {
     /// memory. Holds why the save failed. It is a toast and not a dialog,
     /// because an autosave starts on its own, also while the user is typing.
     AutosaveFailed(Arc<StorageError>),
+    /// The preferences could not be saved, so the chosen theme lasts only until
+    /// the window closes. Holds why the save failed.
+    PreferencesSaveFailed(Arc<StorageError>),
 }
 
 impl Warning {
@@ -65,6 +68,10 @@ impl Warning {
                 "Your changes are still here. Todify will try again after your next change."
                     .to_owned(),
             ),
+            Warning::PreferencesSaveFailed(_) => (
+                "Could not save settings",
+                "The new theme stays until you close Todify. Choose it again to retry.".to_owned(),
+            ),
         }
     }
 
@@ -76,7 +83,8 @@ impl Warning {
             Warning::ListsRecovered(_) => None,
             Warning::StartupSnapshotFailed(error)
             | Warning::DirectorySyncFailed(error)
-            | Warning::AutosaveFailed(error) => Some(error_detail(error)),
+            | Warning::AutosaveFailed(error)
+            | Warning::PreferencesSaveFailed(error) => Some(error_detail(error)),
             Warning::ListsRefreshFailed(cause) => cause.as_deref().map(error_detail),
         }
     }
@@ -95,16 +103,17 @@ pub(super) struct WarningQueue {
 }
 
 impl WarningQueue {
-    /// Adds the warning at the end. A failed directory sync, refresh or
-    /// autosave is skipped when one of its kind is already in the queue, also as
-    /// the visible toast: every write, refresh or autosave can report it again.
-    /// The cause of the first one stays.
+    /// Adds the warning at the end. A failed directory sync, refresh, autosave
+    /// or save of the preferences is skipped when one of its kind is already in
+    /// the queue, also as the visible toast: every write, refresh or save can
+    /// report it again. The cause of the first one stays.
     pub(super) fn push(&mut self, warning: Warning) {
         let can_recur = matches!(
             warning,
             Warning::DirectorySyncFailed(_)
                 | Warning::ListsRefreshFailed(_)
                 | Warning::AutosaveFailed(_)
+                | Warning::PreferencesSaveFailed(_)
         );
         // The discriminant tells the variant apart and ignores what it holds.
         let is_repeated = can_recur
@@ -156,15 +165,25 @@ impl WarningQueue {
         }
     }
 
-    /// Removes the failed autosave, which a successful save makes untrue. As
-    /// the visible toast it closes like a dismissed one; a waiting one goes
-    /// without touching the visible toast. Does nothing without it.
+    /// Removes the failed autosave, which a successful save of the lists makes
+    /// untrue, as [`Self::remove_obsolete`] does.
     pub(super) fn remove_autosave_failure(&mut self) {
-        // There is at most one, because `push` skips a repeated one.
-        let position = self
-            .warnings
-            .iter()
-            .position(|queued| matches!(queued, Warning::AutosaveFailed(_)));
+        self.remove_obsolete(|queued| matches!(queued, Warning::AutosaveFailed(_)));
+    }
+
+    /// Removes the failed save of the preferences, which a successful one makes
+    /// untrue, as [`Self::remove_obsolete`] does.
+    pub(super) fn remove_preferences_save_failure(&mut self) {
+        self.remove_obsolete(|queued| matches!(queued, Warning::PreferencesSaveFailed(_)));
+    }
+
+    /// Removes the warning that `is_obsolete` picks. As the visible toast it
+    /// closes like a dismissed one; a waiting one goes without touching the
+    /// visible toast. Does nothing without it.
+    fn remove_obsolete(&mut self, is_obsolete: impl Fn(&Warning) -> bool) {
+        // There is at most one, because `push` skips a repeated one of the kinds
+        // that are removed this way.
+        let position = self.warnings.iter().position(is_obsolete);
 
         match position {
             // Not `remove`: closing the visible toast also needs a new number
@@ -219,6 +238,11 @@ mod tests {
     /// A failed autosave with the cause at `path`.
     fn failed_autosave(path: &str) -> Warning {
         Warning::AutosaveFailed(cause(path))
+    }
+
+    /// A failed save of the preferences with the cause at `path`.
+    fn failed_preferences_save(path: &str) -> Warning {
+        Warning::PreferencesSaveFailed(cause(path))
     }
 
     /// A queue with a recovery first and a failed startup snapshot second.
@@ -417,6 +441,28 @@ mod tests {
     }
 
     #[test]
+    fn a_waiting_preferences_save_warning_is_not_added_again() {
+        let mut queue = two_warnings();
+        queue.push(failed_preferences_save("first"));
+
+        queue.push(failed_preferences_save("second"));
+
+        assert_eq!(queue.warnings.len(), 3);
+    }
+
+    #[test]
+    fn removing_one_failed_save_leaves_the_other() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_autosave("lists.json"));
+        queue.push(failed_preferences_save("preferences.json"));
+
+        queue.remove_preferences_save_failure();
+
+        assert!(matches!(queue.current(), Some(Warning::AutosaveFailed(_))));
+        assert_eq!(queue.warnings.len(), 1);
+    }
+
+    #[test]
     fn warnings_of_different_kinds_do_not_count_as_repeated() {
         let mut queue = WarningQueue::default();
 
@@ -564,11 +610,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_snapshot_sync_and_autosave_tell_their_cause() {
+    fn a_failed_snapshot_sync_and_save_tell_their_cause() {
         for warning in [
             failed_snapshot(),
             failed_sync("lists.json"),
             failed_autosave("lists.json"),
+            failed_preferences_save("lists.json"),
         ] {
             assert_eq!(
                 warning.detail().as_deref(),

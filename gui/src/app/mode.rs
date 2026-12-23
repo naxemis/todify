@@ -28,7 +28,9 @@ impl WorkingMode {
 
 /// Whether `message` can do no harm in read-only mode. Every variant is listed,
 /// so a new one does not compile without a decision.
-// `feat/gui-settings` decides whether read-only mode may save preferences.
+// `ThemeSelected` passes: read-only mode changes the theme of its window, and
+// the save of the preferences checks the mode. After the window takes over the
+// lock, that theme stays and is saved with the next choice.
 fn allowed_in_read_only(message: &Message) -> bool {
     match message {
         // They change the lists or open a way to change them;

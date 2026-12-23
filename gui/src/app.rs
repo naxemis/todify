@@ -11,7 +11,7 @@ use iced::{
     window,
 };
 use std::cmp::Ordering;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use todify_core::errors::storage_error::StorageError;
@@ -23,6 +23,7 @@ use todify_core::managers::list_manager::ListManager;
 use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, list_name, toast, unsaved_changes,
 };
+use crate::preferences::Preferences;
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
@@ -400,10 +401,10 @@ pub struct App {
     /// The ID of the list shown on the List screen. It lives here, not in
     /// `Screen::List`, so it survives going to another screen and back.
     selected_list: Option<u16>,
-    /// The color theme of the whole window.
-    theme: ThemeId,
-    /// The path of `lists.json`, which Settings shows. `None` when the data
-    /// folder could not be found.
+    /// What the user chose in Settings.
+    preferences: Preferences,
+    /// The path of `lists.json`, which Settings shows and next to which the
+    /// preferences are saved. `None` when the data folder could not be found.
     lists_path: Option<PathBuf>,
     /// The list name dialog, when it is open.
     list_form: Option<ListForm>,
@@ -454,7 +455,7 @@ impl App {
             warnings: WarningQueue::default(),
             current_error: None,
             selected_list: None,
-            theme: ThemeId::default(),
+            preferences: Preferences::default(),
             lists_path: None,
             list_form: None,
             column_form: None,
@@ -741,7 +742,10 @@ impl App {
                 Task::none()
             }
             Message::ThemeSelected(theme) => {
-                self.theme = theme;
+                self.preferences.theme = theme;
+                // Also for the theme already in use: that is how a failed save
+                // is retried.
+                self.save_preferences();
                 Task::none()
             }
             Message::ListSelected(list_id) => {
@@ -1007,7 +1011,7 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        let palette = self.theme.palette();
+        let palette = self.preferences.theme.palette();
 
         let content: Element<'_, Message> = match &self.lists {
             Some(lists) => self.window_content(lists),
@@ -1026,7 +1030,7 @@ impl App {
 
     /// The current screen with the toast, the open menu and dialogs over it.
     fn window_content<'a>(&'a self, lists: &'a ListManager) -> Element<'a, Message> {
-        let palette = self.theme.palette();
+        let palette = self.preferences.theme.palette();
         let read_only = self.mode == WorkingMode::ReadOnly;
 
         let screen = match self.current_screen {
@@ -1039,7 +1043,9 @@ impl App {
                 self.drag.as_ref(),
                 read_only,
             ),
-            Screen::Settings => settings::view(palette, self.theme, self.lists_path.as_deref()),
+            Screen::Settings => {
+                settings::view(palette, self.preferences.theme, self.lists_path.as_deref())
+            }
         };
 
         // The toast is under the menu and the dialogs, so it never covers their
@@ -1171,7 +1177,7 @@ impl App {
     /// The error dialog for the current error, as a layer of the window.
     /// `None` without an error.
     fn error_layer(&self) -> Option<Element<'_, Message>> {
-        let palette = self.theme.palette();
+        let palette = self.preferences.theme.palette();
 
         let open_error = self.current_error.as_ref()?;
         let expanded = open_error.details_expanded;
@@ -1633,6 +1639,28 @@ impl App {
     fn mark_changed(&mut self) {
         self.dirty = true;
         self.autosave.restart();
+    }
+
+    /// Writes the preferences next to `lists.json`. Does nothing in read-only
+    /// mode or without that path. A failure shows a toast, which the next
+    /// successful save removes. It runs here and not in the background: the
+    /// file is tiny, so no write can overtake a later one or be cut off when
+    /// the window closes.
+    fn save_preferences(&mut self) {
+        if self.mode == WorkingMode::ReadOnly {
+            return;
+        }
+
+        let Some(directory) = self.lists_path.as_deref().and_then(Path::parent) else {
+            return;
+        };
+
+        match self.preferences.save(directory) {
+            Ok(()) => self.warnings.remove_preferences_save_failure(),
+            Err(error) => self
+                .warnings
+                .push(Warning::PreferencesSaveFailed(Arc::new(error))),
+        }
     }
 
     /// Adds a warning when the data folder could not be synced after a write.
@@ -2390,8 +2418,68 @@ mod tests {
         for theme in ThemeId::ALL {
             let _ = app.update(Message::ThemeSelected(theme));
 
-            assert_eq!(app.theme, theme);
+            assert_eq!(app.preferences.theme, theme);
         }
+    }
+
+    /// An app whose `lists.json` would be in `directory`, so it saves the
+    /// preferences there.
+    fn app_with_preferences_in(directory: &TempDir) -> App {
+        let mut app = App::initial();
+        app.lists_path = Some(directory.path().join("lists.json"));
+
+        app
+    }
+
+    /// The content of `preferences.json` in `directory`.
+    fn saved_preferences(directory: &TempDir) -> String {
+        std::fs::read_to_string(directory.path().join("preferences.json")).unwrap()
+    }
+
+    #[test]
+    fn a_chosen_theme_is_saved_next_to_the_lists() {
+        let directory = TempDir::new().unwrap();
+        let mut app = app_with_preferences_in(&directory);
+
+        let _ = app.update(Message::ThemeSelected(ThemeId::Light));
+
+        assert_eq!(saved_preferences(&directory), r#"{"theme":"light"}"#);
+        assert!(app.warnings.current().is_none());
+    }
+
+    #[test]
+    fn read_only_changes_the_theme_and_saves_nothing() {
+        let directory = TempDir::new().unwrap();
+        let mut app = app_with_preferences_in(&directory);
+        app.mode = WorkingMode::ReadOnly;
+
+        let _ = app.update(Message::ThemeSelected(ThemeId::Light));
+
+        assert_eq!(app.preferences.theme, ThemeId::Light);
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_failed_save_of_the_theme_warns_until_it_is_chosen_again() {
+        let directory = TempDir::new().unwrap();
+        let mut app = app_with_preferences_in(&directory);
+        // A file cannot be renamed over a directory.
+        let blocker = directory.path().join("preferences.json");
+        std::fs::create_dir(&blocker).unwrap();
+
+        let _ = app.update(Message::ThemeSelected(ThemeId::Light));
+
+        assert_eq!(app.preferences.theme, ThemeId::Light);
+        assert!(matches!(
+            app.warnings.current(),
+            Some(Warning::PreferencesSaveFailed(_))
+        ));
+
+        std::fs::remove_dir(&blocker).unwrap();
+        let _ = app.update(Message::ThemeSelected(ThemeId::Light));
+
+        assert_eq!(saved_preferences(&directory), r#"{"theme":"light"}"#);
+        assert!(app.warnings.current().is_none());
     }
 
     #[test]
