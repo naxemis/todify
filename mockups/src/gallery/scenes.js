@@ -449,6 +449,17 @@ const longPathToast = toastOverlay({
   detailExpanded: true,
 });
 
+const autosaveErrorToast = toastOverlay({
+  title: 'Could not save lists',
+  message: 'Your changes are still here. Todify will try again after your next change.',
+  detail: `${DATA_DIR}temp_lists.json: Permission denied (os error 13)`,
+});
+
+const autosaveErrorToastExpanded = toastOverlay({
+  ...autosaveErrorToast.props,
+  detailExpanded: true,
+});
+
 /**
  * Builds a Welcome scene.
  *
@@ -685,6 +696,12 @@ const records = [
   }),
   listScene('list-toast-long-path-details', 'List · toast, long path, details', typicalLists, {
     overlay: longPathToast,
+  }),
+  listScene('list-autosave-error', 'List · autosave error', typicalLists, {
+    overlay: autosaveErrorToast,
+  }),
+  listScene('list-autosave-error-details', 'List · autosave error, details', typicalLists, {
+    overlay: autosaveErrorToastExpanded,
   }),
   settingsScene('settings', 'Settings'),
   settingsScene('settings-theme-menu-open', 'Settings · theme menu', { themeMenuOpen: true }),
