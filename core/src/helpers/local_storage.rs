@@ -68,6 +68,10 @@ pub struct LocalStorage {
 
 impl LocalStorage {
     /// Format version written to the lists files. Only this version can be loaded.
+    ///
+    /// Card properties did not raise it, because files without their fields load with
+    /// defaults. The cost is that a build without card properties skips those fields
+    /// and drops them on its next save.
     pub const FORMAT_VERSION: u16 = 1;
 
     /// Subdirectory of the data directory that holds all the files.
@@ -596,6 +600,9 @@ impl LocalStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::errors::property_error::PropertyError;
+    use crate::models::property::{OptionDraft, PropertyKind};
+    use crate::models::property_value::{Priority, PropertyValue};
     use std::collections::BTreeMap;
     use std::ffi::OsString;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -1670,5 +1677,173 @@ mod tests {
 
         let written = read_manager(&storage.startup_lists_path);
         assert_eq!(written.get_by_id(0).unwrap().get_name(), "New");
+    }
+
+    #[test]
+    fn load_lists_reads_a_file_saved_before_card_properties() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        write_file(
+            &storage.lists_path,
+            concat!(
+                r#"{"format_version":1,"lists":{"0":{"id":0,"name":"A","column_manager":"#,
+                r#"{"columns":{"0":{"id":0,"name":"Column","column_place":0,"card_manager":"#,
+                r#"{"cards":{"0":{"id":0,"name":"Card","description":"Text","card_place":0}},"#,
+                r#""next_id":1}}},"next_id":1}}},"next_id":1}"#,
+            ),
+        );
+
+        let mut manager = loaded_manager(storage.load_lists().unwrap());
+
+        let list = manager.get_mut_by_id(0).unwrap();
+        assert!(list.get_all_properties().is_empty());
+        let card = list.get_card_by_id(0, 0).unwrap();
+        assert_eq!(card.get_description(), "Text");
+        assert_eq!(card.get_value(0), None);
+        assert_eq!(list.add_property("Notes", PropertyKind::Text, &[]), Ok(0));
+    }
+
+    #[test]
+    fn save_lists_keeps_property_definitions_values_and_id_counters() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let mut saved = manager_with_lists(&["A"]);
+        let list = saved.get_mut_by_id(0).unwrap();
+        let column_id = list.add_column("Column").unwrap();
+        let card_id = list.add_card(column_id, "Card").unwrap();
+        let date = PropertyValue::parse(PropertyKind::Date, "2026-12-31")
+            .unwrap()
+            .unwrap();
+        let values = [
+            (
+                PropertyKind::Text,
+                PropertyValue::Text(String::from("Notes")),
+            ),
+            (PropertyKind::Number, PropertyValue::Number(i64::MIN)),
+            (PropertyKind::Date, date),
+            (
+                PropertyKind::Priority,
+                PropertyValue::Priority(Priority::Medium),
+            ),
+        ];
+        for (kind, value) in values {
+            let id = list.add_property("Name", kind, &[]).unwrap();
+            list.set_card_value(column_id, card_id, id, Some(value))
+                .unwrap();
+        }
+        let new_option = |name: &str| OptionDraft {
+            id: None,
+            name: name.to_owned(),
+        };
+        let kept_option = |id, name: &str| OptionDraft {
+            id: Some(id),
+            name: name.to_owned(),
+        };
+        let status = list
+            .add_property(
+                "Status",
+                PropertyKind::Choice,
+                &[new_option("Open"), new_option("Done"), new_option("Old")],
+            )
+            .unwrap();
+        // Reorders the options and removes the last one, so the option counter is ahead.
+        let options = [kept_option(1, "Done"), kept_option(0, "Open")];
+        list.update_property(status, "Status", &options).unwrap();
+        list.set_card_value(column_id, card_id, status, Some(PropertyValue::Choice(1)))
+            .unwrap();
+        // Puts the property counter ahead too.
+        let removed = list
+            .add_property("Removed", PropertyKind::Text, &[])
+            .unwrap();
+        list.remove_property(removed).unwrap();
+
+        storage.save_lists(&saved).unwrap();
+        let mut loaded = loaded_manager(storage.load_lists().unwrap());
+
+        let saved_list = saved.get_by_id(0).unwrap();
+        let loaded_list = loaded.get_mut_by_id(0).unwrap();
+        assert_eq!(
+            loaded_list.get_all_properties(),
+            saved_list.get_all_properties()
+        );
+        let saved_card = saved_list.get_card_by_id(column_id, card_id).unwrap();
+        let loaded_card = loaded_list.get_card_by_id(column_id, card_id).unwrap();
+        for property in saved_list.get_all_properties() {
+            let id = property.get_id();
+            assert!(saved_card.get_value(id).is_some());
+            assert_eq!(loaded_card.get_value(id), saved_card.get_value(id));
+        }
+        let options = [kept_option(1, "Done"), new_option("Blocked")];
+        loaded_list
+            .update_property(status, "Status", &options)
+            .unwrap();
+        let property = loaded_list.get_property_by_id(status).unwrap();
+        assert_eq!(property.get_options()[1].get_id(), 3);
+        assert_eq!(
+            loaded_list.add_property("Next", PropertyKind::Text, &[]),
+            Ok(removed + 1)
+        );
+    }
+
+    #[test]
+    fn save_lists_keeps_the_property_id_counter_without_properties() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let mut saved = manager_with_lists(&["A"]);
+        let list = saved.get_mut_by_id(0).unwrap();
+        let id = list.add_property("Notes", PropertyKind::Text, &[]).unwrap();
+        list.remove_property(id).unwrap();
+
+        storage.save_lists(&saved).unwrap();
+        let mut loaded = loaded_manager(storage.load_lists().unwrap());
+
+        let loaded_list = loaded.get_mut_by_id(0).unwrap();
+        assert_eq!(
+            loaded_list.add_property("Next", PropertyKind::Text, &[]),
+            Ok(id + 1)
+        );
+    }
+
+    #[test]
+    fn load_lists_accepts_values_that_no_definition_matches() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        // Property 0 has no option 5, and there are no properties 7 to 10.
+        write_file(
+            &storage.lists_path,
+            concat!(
+                r#"{"format_version":1,"lists":{"0":{"id":0,"name":"A","column_manager":"#,
+                r#"{"columns":{"0":{"id":0,"name":"Column","column_place":0,"card_manager":"#,
+                r#"{"cards":{"0":{"id":0,"name":"Card","description":"","card_place":0,"#,
+                r#""values":{"0":{"Choice":5},"7":{"Text":"A"},"8":{"Number":1},"#,
+                r#""9":{"Date":"2026-12-31"},"10":{"Priority":"High"}}}},"#,
+                r#""next_id":1}}},"next_id":1},"#,
+                r#""property_manager":{"properties":{"0":{"id":0,"name":"Status","#,
+                r#""kind":"Choice","options":[{"id":0,"name":"Open"}],"next_option_id":1}},"#,
+                r#""next_id":1}}},"next_id":1}"#,
+            ),
+        );
+
+        let mut manager = loaded_manager(storage.load_lists().unwrap());
+
+        let list = manager.get_mut_by_id(0).unwrap();
+        let card = list.get_card_by_id(0, 0).unwrap();
+        assert_eq!(card.get_value(0), Some(&PropertyValue::Choice(5)));
+        assert_eq!(
+            card.get_value(10),
+            Some(&PropertyValue::Priority(Priority::High))
+        );
+        assert_eq!(list.count_cards_with_option(7, 0), 0);
+        assert_eq!(
+            list.set_card_value(0, 0, 7, None),
+            Err(PropertyError::PropertyNotFound)
+        );
+        let kept = OptionDraft {
+            id: Some(0),
+            name: String::from("Open"),
+        };
+        list.update_property(0, "Status", &[kept]).unwrap();
+        assert_eq!(list.get_card_by_id(0, 0).unwrap().get_value(0), None);
+        storage.save_lists(&manager).unwrap();
     }
 }
