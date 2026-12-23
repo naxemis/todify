@@ -22,6 +22,10 @@ pub(super) enum Warning {
     /// the read failed; `None` when it did not fail, but `lists.json` is gone or
     /// only a backup loads.
     ListsRefreshFailed(Option<Arc<StorageError>>),
+    /// The lists could not be saved by an autosave, so the changes are only in
+    /// memory. Holds why the save failed. It is a toast and not a dialog,
+    /// because an autosave starts on its own, also while the user is typing.
+    AutosaveFailed(Arc<StorageError>),
 }
 
 impl Warning {
@@ -56,6 +60,11 @@ impl Warning {
                 "Could not refresh lists",
                 "The lists on screen may be out of date. Todify will keep trying.".to_owned(),
             ),
+            Warning::AutosaveFailed(_) => (
+                "Could not save lists",
+                "Your changes are still here. Todify will try again after your next change."
+                    .to_owned(),
+            ),
         }
     }
 
@@ -65,9 +74,9 @@ impl Warning {
         match self {
             // The message already names the kept file.
             Warning::ListsRecovered(_) => None,
-            Warning::StartupSnapshotFailed(error) | Warning::DirectorySyncFailed(error) => {
-                Some(error_detail(error))
-            }
+            Warning::StartupSnapshotFailed(error)
+            | Warning::DirectorySyncFailed(error)
+            | Warning::AutosaveFailed(error) => Some(error_detail(error)),
             Warning::ListsRefreshFailed(cause) => cause.as_deref().map(error_detail),
         }
     }
@@ -86,14 +95,16 @@ pub(super) struct WarningQueue {
 }
 
 impl WarningQueue {
-    /// Adds the warning at the end. A failed directory sync or refresh is
-    /// skipped when one of its kind is already in the queue, also as the
-    /// visible toast: every write or refresh can report it again. The cause of
-    /// the first one stays.
+    /// Adds the warning at the end. A failed directory sync, refresh or
+    /// autosave is skipped when one of its kind is already in the queue, also as
+    /// the visible toast: every write, refresh or autosave can report it again.
+    /// The cause of the first one stays.
     pub(super) fn push(&mut self, warning: Warning) {
         let can_recur = matches!(
             warning,
-            Warning::DirectorySyncFailed(_) | Warning::ListsRefreshFailed(_)
+            Warning::DirectorySyncFailed(_)
+                | Warning::ListsRefreshFailed(_)
+                | Warning::AutosaveFailed(_)
         );
         // The discriminant tells the variant apart and ignores what it holds.
         let is_repeated = can_recur
@@ -145,6 +156,27 @@ impl WarningQueue {
         }
     }
 
+    /// Removes the failed autosave, which a successful save makes untrue. As
+    /// the visible toast it closes like a dismissed one; a waiting one goes
+    /// without touching the visible toast. Does nothing without it.
+    pub(super) fn remove_autosave_failure(&mut self) {
+        // There is at most one, because `push` skips a repeated one.
+        let position = self
+            .warnings
+            .iter()
+            .position(|queued| matches!(queued, Warning::AutosaveFailed(_)));
+
+        match position {
+            // Not `remove`: closing the visible toast also needs a new number
+            // and a hidden detail for the next one.
+            Some(0) => self.dismiss(),
+            Some(index) => {
+                self.warnings.remove(index);
+            }
+            None => {}
+        }
+    }
+
     /// Closes the visible toast when its time ran out. Does nothing when
     /// `number` belongs to a toast that is already closed, or when the detail
     /// is expanded: the timer message may have been on the way while the toast
@@ -182,6 +214,11 @@ mod tests {
     /// A failed refresh with the cause at `path`.
     fn failed_refresh(path: &str) -> Warning {
         Warning::ListsRefreshFailed(Some(cause(path)))
+    }
+
+    /// A failed autosave with the cause at `path`.
+    fn failed_autosave(path: &str) -> Warning {
+        Warning::AutosaveFailed(cause(path))
     }
 
     /// A queue with a recovery first and a failed startup snapshot second.
@@ -312,6 +349,71 @@ mod tests {
             queue.current(),
             Some(Warning::ListsRefreshFailed(_))
         ));
+    }
+
+    #[test]
+    fn a_waiting_autosave_warning_is_not_added_again() {
+        let mut queue = two_warnings();
+        queue.push(failed_autosave("first"));
+
+        queue.push(failed_autosave("second"));
+
+        assert_eq!(queue.warnings.len(), 3);
+    }
+
+    #[test]
+    fn a_closed_autosave_warning_can_be_added_again() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_autosave("lists.json"));
+        queue.dismiss();
+
+        queue.push(failed_autosave("lists.json"));
+
+        assert!(matches!(queue.current(), Some(Warning::AutosaveFailed(_))));
+    }
+
+    #[test]
+    fn removing_the_visible_autosave_failure_shows_the_next_warning_collapsed() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_autosave("lists.json"));
+        queue.push(failed_snapshot());
+        queue.toggle_details();
+        let old_number = queue.toast_number().unwrap();
+
+        queue.remove_autosave_failure();
+
+        assert!(matches!(
+            queue.current(),
+            Some(Warning::StartupSnapshotFailed(_))
+        ));
+        assert!(!queue.details_expanded());
+        assert_ne!(queue.toast_number(), Some(old_number));
+    }
+
+    #[test]
+    fn removing_a_waiting_autosave_failure_leaves_the_visible_toast_alone() {
+        let mut queue = WarningQueue::default();
+        queue.push(failed_snapshot());
+        queue.push(failed_autosave("lists.json"));
+        queue.toggle_details();
+        let number = queue.toast_number();
+
+        queue.remove_autosave_failure();
+
+        assert_eq!(queue.warnings.len(), 1);
+        assert!(queue.details_expanded());
+        assert_eq!(queue.toast_number(), number);
+    }
+
+    #[test]
+    fn removing_without_an_autosave_failure_does_nothing() {
+        let mut queue = two_warnings();
+        let number = queue.toast_number();
+
+        queue.remove_autosave_failure();
+
+        assert_eq!(queue.warnings.len(), 2);
+        assert_eq!(queue.toast_number(), number);
     }
 
     #[test]
@@ -462,8 +564,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_snapshot_and_a_failed_sync_tell_their_cause() {
-        for warning in [failed_snapshot(), failed_sync("lists.json")] {
+    fn a_failed_snapshot_sync_and_autosave_tell_their_cause() {
+        for warning in [
+            failed_snapshot(),
+            failed_sync("lists.json"),
+            failed_autosave("lists.json"),
+        ] {
             assert_eq!(
                 warning.detail().as_deref(),
                 Some("lists.json: Access denied")
