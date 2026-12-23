@@ -97,8 +97,6 @@ pub enum Message {
     /// The user went to Home; this clears the selected list.
     HomeOpened,
     /// The user opened Settings.
-    // Nothing sends it until the sidebar button from `feat/gui-settings`.
-    #[expect(dead_code)]
     SettingsOpened,
     /// The user clicked "← Back" on the Settings screen.
     SettingsClosed,
@@ -2400,7 +2398,7 @@ mod tests {
     fn closing_settings_returns_to_the_selected_list() {
         let (mut app, list_id, ..) = app_with_a_card(WorkingMode::Normal);
         let _ = app.update(Message::ListSelected(list_id));
-        app.current_screen = Screen::Settings;
+        let _ = app.update(Message::SettingsOpened);
 
         let _ = app.update(Message::SettingsClosed);
 
@@ -2411,7 +2409,7 @@ mod tests {
     #[test]
     fn closing_settings_without_a_selected_list_returns_home() {
         let mut app = App::initial();
-        app.current_screen = Screen::Settings;
+        let _ = app.update(Message::SettingsOpened);
 
         let _ = app.update(Message::SettingsClosed);
 
