@@ -6,9 +6,12 @@ use serde::{Deserialize, Serialize};
 use crate::errors::card_error::CardError;
 use crate::errors::card_move_error::CardMoveError;
 use crate::errors::column_error::ColumnError;
+use crate::errors::property_error::PropertyError;
 use crate::managers::column_manager::ColumnManager;
+use crate::managers::property_manager::PropertyManager;
 use crate::models::card::Card;
 use crate::models::column::Column;
+use crate::models::property::{OptionDraft, Property, PropertyKind};
 
 /// A to-do list identified by a numeric ID and a name.
 #[derive(Serialize, Deserialize, Clone)]
@@ -16,6 +19,8 @@ pub struct List {
     id: u16,
     name: String,
     column_manager: ColumnManager,
+    #[serde(default, skip_serializing_if = "PropertyManager::is_unused")]
+    property_manager: PropertyManager,
 }
 
 impl List {
@@ -25,6 +30,7 @@ impl List {
             id,
             name,
             column_manager: ColumnManager::new(),
+            property_manager: PropertyManager::new(),
         }
     }
 
@@ -106,6 +112,67 @@ impl List {
     /// current range of column positions.
     pub fn move_column_to(&mut self, id: u8, new_place: u8) -> Result<u8, ColumnError> {
         self.column_manager.move_to(id, new_place)
+    }
+
+    /// Adds a property to the list and returns its generated ID.
+    ///
+    /// Leading and trailing whitespace is removed from the names. For
+    /// [`PropertyKind::Choice`], `options` must hold at least one draft, none with an
+    /// ID. For the other kinds it must be empty.
+    ///
+    /// Returns [`PropertyError::EmptyName`], [`PropertyError::EmptyOptionName`],
+    /// [`PropertyError::NoOptions`], [`PropertyError::UnexpectedOptions`],
+    /// [`PropertyError::UnknownOptionId`], [`PropertyError::PropertyIdLimitReached`],
+    /// or [`PropertyError::OptionIdLimitReached`].
+    pub fn add_property(
+        &mut self,
+        name: &str,
+        kind: PropertyKind,
+        options: &[OptionDraft],
+    ) -> Result<u16, PropertyError> {
+        self.property_manager.add(name, kind, options)
+    }
+
+    /// Replaces the name and all the options of a property. Its kind cannot change.
+    ///
+    /// Leading and trailing whitespace is removed from the names. The options take the
+    /// order of `options`. A draft with an ID keeps that ID, a draft without one gets a
+    /// new ID, and an option that no draft names is removed.
+    ///
+    /// Nothing changes when an error is returned:
+    /// [`PropertyError::PropertyNotFound`], [`PropertyError::EmptyName`],
+    /// [`PropertyError::EmptyOptionName`], [`PropertyError::NoOptions`],
+    /// [`PropertyError::UnexpectedOptions`], [`PropertyError::UnknownOptionId`],
+    /// [`PropertyError::DuplicateOptionId`], or [`PropertyError::OptionIdLimitReached`].
+    pub fn update_property(
+        &mut self,
+        id: u16,
+        name: &str,
+        options: &[OptionDraft],
+    ) -> Result<(), PropertyError> {
+        self.property_manager.update(id, name, options)
+    }
+
+    /// Removes the property with the given ID.
+    ///
+    /// Returns the removed property, or [`PropertyError::PropertyNotFound`] if no
+    /// property has that ID.
+    pub fn remove_property(&mut self, id: u16) -> Result<Property, PropertyError> {
+        self.property_manager
+            .remove(id)
+            .ok_or(PropertyError::PropertyNotFound)
+    }
+
+    /// Finds a property by its ID.
+    ///
+    /// Returns `None` if no property has that ID.
+    pub fn get_property_by_id(&self, id: u16) -> Option<&Property> {
+        self.property_manager.get_by_id(id)
+    }
+
+    /// Returns all properties, in the order they were added.
+    pub fn get_all_properties(&self) -> Vec<&Property> {
+        self.property_manager.get_all()
     }
 
     /// Adds a new card to the end of the given column and returns its ID.
@@ -260,6 +327,23 @@ mod tests {
         list.rename("B");
 
         assert_eq!(list.get_name(), "B");
+    }
+
+    #[test]
+    fn property_operations() {
+        let mut list = List::new(1, String::from("List"));
+
+        let id = list.add_property("Notes", PropertyKind::Text, &[]).unwrap();
+        list.update_property(id, " Comments ", &[]).unwrap();
+
+        assert_eq!(list.get_property_by_id(id).unwrap().get_name(), "Comments");
+        assert_eq!(list.get_all_properties().len(), 1);
+        assert!(list.remove_property(id).is_ok());
+        assert!(list.get_property_by_id(id).is_none());
+        assert_eq!(
+            list.remove_property(id),
+            Err(PropertyError::PropertyNotFound)
+        );
     }
 
     #[test]
