@@ -97,6 +97,8 @@
   --dialog-width: 360px;
   --dialog-padding: 16px; /* inside the dialog */
   --dialog-gap: 12px; /* between title, body and button row, and between the fields in the body */
+  --dialog-body-max-height: 320px; /* taller dialog content scrolls; the title and the buttons stay */
+  --field-label-gap: 4px; /* between a field and its label above or its error message below */
   --details-gap: 4px; /* between the "More details" switch and the detail, in the error dialog and the toast */
   --text-area-height: 120px; /* multi-line text field, e.g. the card description; fixed, the text scrolls inside */
   --text-area-padding-y: 8px; /* inside a multi-line text field; a single-line field centers its text instead */

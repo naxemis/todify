@@ -23,6 +23,8 @@ import ColumnNameDialog from '../overlays/ColumnNameDialog.vue';
 import ConfirmDialog from '../overlays/ConfirmDialog.vue';
 import ErrorDialog from '../overlays/ErrorDialog.vue';
 import ListNameDialog from '../overlays/ListNameDialog.vue';
+import PropertiesDialog from '../overlays/PropertiesDialog.vue';
+import PropertyFormDialog from '../overlays/PropertyFormDialog.vue';
 import UnsavedChangesDialog from '../overlays/UnsavedChangesDialog.vue';
 import Toast from '../overlays/Toast.vue';
 import ContextMenu from '../overlays/ContextMenu.vue';
@@ -101,6 +103,16 @@ const emptyTargetColumn = [
   },
   ...typicalLists.slice(1),
 ];
+
+// No fixture has more properties than fit in the dialog, so this set is derived:
+// the properties of the typical list twice.
+const manyProperties = [...propertyLists[0].properties, ...propertyLists[0].properties].map(
+  (property, index) => ({
+    ...property,
+    id: index,
+    name: index < propertyLists[0].properties.length ? property.name : `${property.name} 2`,
+  }),
+);
 
 /**
  * Builds the `drag` prop for a dragged column of the first list of a set.
@@ -220,7 +232,46 @@ function cardFormOverlay(props) {
     kind: 'dialog',
     component: CardFormDialog,
     props,
-    events: logEvents(['name', 'description', 'submit', 'cancel']),
+    events: logEvents(['name', 'description', 'property', 'submit', 'cancel']),
+  });
+}
+
+/**
+ * Builds a PropertiesDialog overlay.
+ *
+ * @param {ReadonlyArray<import('../fixtures/model.js').Property>} properties
+ * @returns {Readonly<SceneOverlay>}
+ */
+function propertiesOverlay(properties) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: PropertiesDialog,
+    props: { properties },
+    events: logEvents(['add', 'edit', 'delete', 'close']),
+  });
+}
+
+/**
+ * Builds a PropertyFormDialog overlay.
+ *
+ * @param {Object} props - props of PropertyFormDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function propertyFormOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: PropertyFormDialog,
+    props,
+    events: logEvents([
+      'name',
+      'kind',
+      'add-option',
+      'option-name',
+      'move-option',
+      'remove-option',
+      'submit',
+      'cancel',
+    ]),
   });
 }
 
@@ -303,6 +354,59 @@ function createCard() {
 function editCard(card) {
   return cardFormOverlay({ mode: 'edit', name: card.name, description: card.description });
 }
+
+/**
+ * The card form of a list with properties.
+ *
+ * @param {import('../fixtures/model.js').List} list - gives the properties
+ * @param {import('../fixtures/model.js').Card | null} card - null for a new card
+ * @param {Object} [changes] - props that replace the ones taken from the card
+ * @returns {Readonly<SceneOverlay>}
+ */
+function propertyCardForm(list, card, changes = {}) {
+  return cardFormOverlay({
+    mode: card === null ? 'create' : 'edit',
+    name: card?.name ?? '',
+    description: card?.description ?? '',
+    properties: list.properties,
+    values: Object.fromEntries((card?.values ?? []).map((v) => [v.propertyId, v.value])),
+    ...changes,
+  });
+}
+
+// The "Status" property of the typical list, the only 'choice' one.
+const choiceProperty = propertyLists[0].properties.find((property) => property.kind === 'choice');
+
+/**
+ * The edit form of `choiceProperty`.
+ *
+ * @param {Object} [changes] - props that replace the ones taken from the property
+ * @returns {Readonly<SceneOverlay>}
+ */
+function editChoice(changes = {}) {
+  return propertyFormOverlay({
+    mode: 'edit',
+    name: choiceProperty.name,
+    kind: choiceProperty.kind,
+    options: choiceProperty.options,
+    ...changes,
+  });
+}
+
+const deletePropertyConfirm = confirmOverlay({
+  title: 'Delete property?',
+  message: '“Deadline” and its values on all cards will be deleted. This cannot be undone.',
+  confirmLabel: 'Delete',
+  danger: true,
+});
+
+// Three cards of the typical list use "Blocked" or "Waiting for review".
+const deleteOptionsConfirm = confirmOverlay({
+  title: 'Delete options?',
+  message: '3 cards use the deleted options and will lose their value. This cannot be undone.',
+  confirmLabel: 'Delete',
+  danger: true,
+});
 
 function createList() {
   return listNameOverlay({ mode: 'create', name: '' });
@@ -563,6 +667,7 @@ function listScene(
       'menu',
       'home',
       'settings',
+      'properties',
       'add-column',
       'add-card',
       'column-menu',
@@ -644,6 +749,65 @@ const records = [
     'list-card-properties-long-names',
     'List · card properties, long names',
     longPropertyNames,
+  ),
+  listScene('list-properties', 'List · properties', propertyLists, {
+    overlay: propertiesOverlay(propertyLists[0].properties),
+  }),
+  listScene('list-properties-empty', 'List · properties, none', typicalLists, {
+    overlay: propertiesOverlay(typicalLists[0].properties),
+  }),
+  listScene('list-properties-scrolled', 'List · properties, scrolled', propertyLists, {
+    overlay: propertiesOverlay(manyProperties),
+  }),
+  listScene('list-create-property', 'List · new property', propertyLists, {
+    overlay: propertyFormOverlay({ mode: 'create', name: '', kind: 'text' }),
+  }),
+  listScene('list-edit-choice-property', 'List · edit Choice property', propertyLists, {
+    overlay: editChoice(),
+  }),
+  listScene(
+    'list-edit-choice-property-unnamed-option',
+    'List · edit Choice property, unnamed option',
+    propertyLists,
+    {
+      overlay: editChoice({
+        options: [...choiceProperty.options, { name: '' }],
+        error: 'Every option needs a name',
+      }),
+    },
+  ),
+  listScene(
+    'list-edit-choice-property-no-options',
+    'List · edit Choice property, no options',
+    propertyLists,
+    { overlay: editChoice({ options: [], error: 'Add at least one option' }) },
+  ),
+  listScene('list-delete-property-confirm', 'List · delete property confirmation', propertyLists, {
+    overlay: deletePropertyConfirm,
+  }),
+  listScene('list-delete-options-confirm', 'List · delete options confirmation', propertyLists, {
+    overlay: deleteOptionsConfirm,
+  }),
+  listScene('list-create-card-properties', 'List · new card, properties', propertyLists, {
+    overlay: propertyCardForm(propertyLists[0], null),
+  }),
+  listScene('list-edit-card-properties', 'List · edit card, properties', propertyLists, {
+    overlay: propertyCardForm(propertyLists[0], propertyLists[0].columns[0].cards[0]),
+  }),
+  // "Estimate" is property 1 and "Deadline" property 2 of the typical list.
+  listScene('list-edit-card-properties-errors', 'List · edit card, property errors', propertyLists, {
+    overlay: propertyCardForm(propertyLists[0], propertyLists[0].columns[0].cards[0], {
+      values: { 1: '2.5', 2: '31.12.2026' },
+      errors: { 1: 'Enter a whole number', 2: 'Use the format YYYY-MM-DD' },
+    }),
+  }),
+  listScene(
+    'list-edit-card-properties-long-names',
+    'List · edit card, long property names',
+    longPropertyNames,
+    {
+      overlay: propertyCardForm(longPropertyNames[0], longPropertyNames[0].columns[0].cards[0]),
+    },
   ),
   listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
   listScene('list-column-menu', 'List · column menu', typicalLists, { overlay: columnMenu }),
