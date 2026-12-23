@@ -2,6 +2,9 @@
 // AGPL 3.0
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use crate::models::property_value::PropertyValue;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Card {
@@ -9,6 +12,9 @@ pub struct Card {
     name: String,
     description: String,
     card_place: u16,
+    /// The filled-in properties of the list, by property ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    values: BTreeMap<u16, PropertyValue>,
 }
 
 impl Card {
@@ -19,6 +25,7 @@ impl Card {
             name,
             description: String::new(),
             card_place,
+            values: BTreeMap::new(),
         }
     }
 
@@ -40,6 +47,23 @@ impl Card {
     /// Returns the card's position within its column.
     pub fn get_place(&self) -> u16 {
         self.card_place
+    }
+
+    /// Returns the card's value of the property with the given ID.
+    ///
+    /// Returns `None` if the card has no value of that property.
+    pub fn get_value(&self, property_id: u16) -> Option<&PropertyValue> {
+        self.values.get(&property_id)
+    }
+
+    /// Sets the value of a property, or clears it when `value` is `None`.
+    ///
+    /// Does not check the value against the property; `List` does that.
+    pub(crate) fn set_value(&mut self, property_id: u16, value: Option<PropertyValue>) {
+        match value {
+            Some(value) => self.values.insert(property_id, value),
+            None => self.values.remove(&property_id),
+        };
     }
 
     pub(crate) fn rename(&mut self, new_name: &str) {

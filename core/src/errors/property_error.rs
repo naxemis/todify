@@ -22,4 +22,12 @@ pub enum PropertyError {
     PropertyIdLimitReached,
     /// No more option IDs are available in the property.
     OptionIdLimitReached,
+    /// The value, or the text it is read from, does not fit the kind of the property.
+    WrongKind,
+    /// The text is not a whole number.
+    InvalidNumber,
+    /// The text is not an existing day written as `YYYY-MM-DD`.
+    InvalidDate,
+    /// The card that should get a value does not exist.
+    CardNotFound,
 }

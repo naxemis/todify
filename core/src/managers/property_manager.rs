@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::errors::property_error::PropertyError;
 use crate::models::property::{OptionDraft, Property, PropertyKind};
+use crate::models::property_value::PropertyValue;
 
 /// Stores and manages the property definitions of a single list.
 #[derive(Serialize, Deserialize, Clone)]
@@ -70,6 +71,31 @@ impl PropertyManager {
     /// Finds a property by its ID.
     pub(crate) fn get_by_id(&self, id: u16) -> Option<&Property> {
         self.properties.get(&id)
+    }
+
+    /// Checks that a card may get `value` for the property with the given ID. No value
+    /// fits every property that exists.
+    pub(crate) fn check_value(
+        &self,
+        id: u16,
+        value: Option<&PropertyValue>,
+    ) -> Result<(), PropertyError> {
+        let property = self.get_by_id(id).ok_or(PropertyError::PropertyNotFound)?;
+        let Some(value) = value else {
+            return Ok(());
+        };
+
+        match (property.get_kind(), value) {
+            (PropertyKind::Text, PropertyValue::Text(_))
+            | (PropertyKind::Number, PropertyValue::Number(_))
+            | (PropertyKind::Date, PropertyValue::Date(_))
+            | (PropertyKind::Priority, PropertyValue::Priority(_)) => Ok(()),
+            (PropertyKind::Choice, PropertyValue::Choice(option_id)) => property
+                .get_option_by_id(*option_id)
+                .map(|_| ())
+                .ok_or(PropertyError::UnknownOptionId),
+            _ => Err(PropertyError::WrongKind),
+        }
     }
 
     /// Returns all properties, ordered by ID, which is the order they were added in.
