@@ -24,18 +24,20 @@
 //! move does not change, and a `pin` draws each one at its place on the board.
 
 use iced::widget::{
-    MouseArea, column, container, keyed_column, mouse_area, pin, scrollable, stack, text,
-    text::Wrapping,
+    MouseArea, column, container, keyed_column, mouse_area, pin, rich_text, scrollable, span,
+    stack, text, text::Span, text::Wrapping,
 };
 use iced::{Element, Length, Padding};
 use std::ptr;
 use todify_core::models::card::Card;
 use todify_core::models::column::Column;
 use todify_core::models::list::List;
+use todify_core::models::property::Property;
 
 use crate::app::{Drag, Message};
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
+use crate::widgets::property::value_text;
 
 /// What a drag changes on the board. The default changes nothing.
 #[derive(Clone, Copy, Default)]
@@ -67,6 +69,7 @@ pub(crate) fn view<'a>(
     read_only: bool,
 ) -> Element<'a, Message> {
     let list_id = list.get_id();
+    let properties = list.get_all_properties();
     let dragging = drag.is_some();
     let preview = drag
         .and_then(|drag| drag_in_list(list, drag))
@@ -111,7 +114,15 @@ pub(crate) fn view<'a>(
 
     let columns = placed_columns.into_iter().map(|(index, column)| {
         let place = u8::try_from(index).ok().filter(|_| dragging);
-        let content = board_column(palette, list_id, column, place, preview, read_only);
+        let content = board_column(
+            palette,
+            list_id,
+            column,
+            &properties,
+            place,
+            preview,
+            read_only,
+        );
 
         pin(content).x(box_x(index)).into()
     });
@@ -272,6 +283,7 @@ fn board_column<'a>(
     palette: Palette,
     list_id: u16,
     column_data: &'a Column,
+    properties: &[&'a Property],
     place: Option<u8>,
     preview: Preview<'a>,
     read_only: bool,
@@ -327,7 +339,15 @@ fn board_column<'a>(
             };
             let card_dimmed = dimmed || is_dragged(card);
             let on_enter = u16::try_from(index).ok().and_then(on_hover);
-            let view = card_view(palette, list_id, home_id, card, card_dimmed, on_enter);
+            let view = card_view(
+                palette,
+                list_id,
+                home_id,
+                card,
+                properties,
+                card_dimmed,
+                on_enter,
+            );
 
             ((home_id, card.get_id()), view)
         });
@@ -410,15 +430,17 @@ fn column_box<'a>(
         .into()
 }
 
-/// One card: its name and, when there is one, its description. A right click
-/// anywhere on it opens the menu of the card, a left press starts its drag.
-/// Emits `on_enter`, if there is one, when the cursor enters it. `dimmed` is
-/// the look of a dragged card.
+/// One card: its name, its description when there is one, and a line for each
+/// of the `properties` of the list that it has filled in, in their order. A
+/// right click anywhere on it opens the menu of the card, a left press starts
+/// its drag. Emits `on_enter`, if there is one, when the cursor enters it.
+/// `dimmed` is the look of a dragged card.
 fn card_view<'a>(
     palette: Palette,
     list_id: u16,
     column_id: u8,
     card: &'a Card,
+    properties: &[&'a Property],
     dimmed: bool,
     on_enter: Option<Message>,
 ) -> Element<'a, Message> {
@@ -438,15 +460,16 @@ fn card_view<'a>(
             text(card.get_description())
                 .size(style::FONT_SIZE_CAPTION)
                 .wrapping(Wrapping::WordOrGlyph)
-                .style(move |_theme| {
-                    if dimmed {
-                        style::text::drag_source(palette)
-                    } else {
-                        style::text::secondary(palette)
-                    }
-                }),
+                .style(move |_theme| detail_style(palette, dimmed)),
         );
     }
+
+    let lines = properties.iter().filter_map(|property| {
+        let value = value_text(property, card.get_value(property.get_id()))?;
+
+        Some(property_line(palette, property.get_name(), value, dimmed))
+    });
+    content = content.extend(lines);
 
     let tile = container(content)
         .width(Length::Fill)
@@ -464,6 +487,37 @@ fn card_view<'a>(
         .on_right_press(Message::CardMenuOpened(list_id, column_id, card.get_id()));
 
     drop_zone(tile, on_enter).into()
+}
+
+/// `Name: value`, with `Name:` semibold. It is one text with two weights, so it
+/// wraps as one. Without links it takes no mouse events, so the card under it
+/// gets them all.
+fn property_line<'a>(
+    palette: Palette,
+    name: &str,
+    value: String,
+    dimmed: bool,
+) -> Element<'a, Message> {
+    // The type of a link has to be named, also when no span has one.
+    let spans: [Span<'a, ()>; 2] = [
+        span(format!("{name}:")).font(style::FONT_SEMIBOLD),
+        span(format!(" {value}")),
+    ];
+
+    rich_text(spans)
+        .size(style::FONT_SIZE_CAPTION)
+        .wrapping(Wrapping::WordOrGlyph)
+        .style(move |_theme| detail_style(palette, dimmed))
+        .into()
+}
+
+/// The text color of what a card shows under its name.
+fn detail_style(palette: Palette, dimmed: bool) -> text::Style {
+    if dimmed {
+        style::text::drag_source(palette)
+    } else {
+        style::text::secondary(palette)
+    }
 }
 
 #[cfg(test)]

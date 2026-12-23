@@ -2,14 +2,14 @@
 // AGPL 3.0
 
 //! How the card properties of a list are worded. Core has no texts for the user,
-//! so the labels of the types and priorities and the messages about rejected
-//! options and values are here.
+//! so the labels of the types and priorities, the values on a card and the
+//! messages about rejected options and values are here.
 
 use std::fmt;
 
 use todify_core::errors::property_error::PropertyError;
 use todify_core::models::property::{Property, PropertyKind};
-use todify_core::models::property_value::Priority;
+use todify_core::models::property_value::{Priority, PropertyValue};
 
 use crate::app::FieldValue;
 
@@ -82,6 +82,34 @@ pub(crate) fn priority_label(priority: Priority) -> &'static str {
     }
 }
 
+/// What a card on the board shows for its `value` of `property`. `None` shows no
+/// line: without a value, for an unchecked box, and for a value of another type
+/// or of an option that the property does not have.
+pub(crate) fn value_text(property: &Property, value: Option<&PropertyValue>) -> Option<String> {
+    match (property.get_kind(), value?) {
+        (PropertyKind::Text, PropertyValue::Text(text)) if !text.is_empty() => Some(text.clone()),
+        (PropertyKind::Number, PropertyValue::Number(number)) => Some(number.to_string()),
+        (PropertyKind::Date, PropertyValue::Date(date)) => Some(date.to_string()),
+        (PropertyKind::Priority, &PropertyValue::Priority(priority)) => {
+            Some(priority_label(priority).to_owned())
+        }
+        (PropertyKind::Bool, PropertyValue::Bool(true)) => Some("Yes".to_owned()),
+        (PropertyKind::Choice, &PropertyValue::Choice(id)) => property
+            .get_option_by_id(id)
+            .map(|option| option.get_name().to_owned()),
+        // Every type is named, so a new one does not compile without a text.
+        (
+            PropertyKind::Text
+            | PropertyKind::Number
+            | PropertyKind::Date
+            | PropertyKind::Priority
+            | PropertyKind::Bool
+            | PropertyKind::Choice,
+            _,
+        ) => None,
+    }
+}
+
 /// What the card dialog says under a field that core rejects. `None` for the
 /// errors that no field causes.
 pub(crate) fn value_error_text(error: &PropertyError) -> Option<&'static str> {
@@ -148,5 +176,78 @@ impl<'a> ValueEntry<'a> {
 impl fmt::Display for ValueEntry<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.label)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use todify_core::managers::list_manager::ListManager;
+    use todify_core::models::property::OptionDraft;
+
+    /// The text for `value` of a new property of `kind`. A choice has the options
+    /// `Open` (ID 0) and `Done` (ID 1).
+    fn text_of(kind: PropertyKind, value: Option<PropertyValue>) -> Option<String> {
+        let mut lists = ListManager::new();
+        let list_id = lists.add("List").unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let options = ["Open", "Done"].map(|name| OptionDraft {
+            id: None,
+            name: name.to_owned(),
+        });
+        let drafts: &[OptionDraft] = if kind == PropertyKind::Choice {
+            &options
+        } else {
+            &[]
+        };
+        let property_id = list.add_property("Name", kind, drafts).unwrap();
+
+        value_text(
+            list.get_property_by_id(property_id).unwrap(),
+            value.as_ref(),
+        )
+    }
+
+    #[test]
+    fn every_type_has_a_text() {
+        let date = PropertyValue::parse(PropertyKind::Date, "2026-12-31").unwrap();
+        let cases = [
+            (
+                PropertyKind::Text,
+                Some(PropertyValue::Text("A note".to_owned())),
+                "A note",
+            ),
+            (PropertyKind::Number, Some(PropertyValue::Number(-3)), "-3"),
+            (PropertyKind::Date, date, "2026-12-31"),
+            (
+                PropertyKind::Priority,
+                Some(PropertyValue::Priority(Priority::Medium)),
+                "Medium",
+            ),
+            (PropertyKind::Bool, Some(PropertyValue::Bool(true)), "Yes"),
+            (PropertyKind::Choice, Some(PropertyValue::Choice(1)), "Done"),
+        ];
+
+        for (kind, value, expected) in cases {
+            assert_eq!(text_of(kind, value).as_deref(), Some(expected), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_card_without_a_value_to_show_has_no_text() {
+        let cases = [
+            (PropertyKind::Text, None),
+            (PropertyKind::Text, Some(PropertyValue::Text(String::new()))),
+            (PropertyKind::Bool, None),
+            (PropertyKind::Bool, Some(PropertyValue::Bool(false))),
+            (PropertyKind::Number, Some(PropertyValue::Bool(true))),
+            (PropertyKind::Choice, Some(PropertyValue::Choice(9))),
+        ];
+
+        for (kind, value) in cases {
+            let case = format!("{kind:?} {value:?}");
+
+            assert_eq!(text_of(kind, value), None, "{case}");
+        }
     }
 }
