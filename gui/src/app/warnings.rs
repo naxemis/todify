@@ -29,6 +29,9 @@ pub(super) enum Warning {
     /// The preferences could not be saved, so the chosen theme lasts only until
     /// the window closes. Holds why the save failed.
     PreferencesSaveFailed(Arc<StorageError>),
+    /// The preferences could not be read at startup, so the default ones are in
+    /// use. Holds why the read failed.
+    PreferencesLoadFailed(Arc<StorageError>),
 }
 
 impl Warning {
@@ -72,6 +75,12 @@ impl Warning {
                 "Could not save settings",
                 "The new theme stays until you close Todify. Choose it again to retry.".to_owned(),
             ),
+            Warning::PreferencesLoadFailed(_) => (
+                "Could not load settings",
+                "Todify is using the default settings. The settings file is damaged or cannot be \
+                 read."
+                    .to_owned(),
+            ),
         }
     }
 
@@ -84,7 +93,8 @@ impl Warning {
             Warning::StartupSnapshotFailed(error)
             | Warning::DirectorySyncFailed(error)
             | Warning::AutosaveFailed(error)
-            | Warning::PreferencesSaveFailed(error) => Some(error_detail(error)),
+            | Warning::PreferencesSaveFailed(error)
+            | Warning::PreferencesLoadFailed(error) => Some(error_detail(error)),
             Warning::ListsRefreshFailed(cause) => cause.as_deref().map(error_detail),
         }
     }

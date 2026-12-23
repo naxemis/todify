@@ -431,6 +431,9 @@ impl App {
         let mut app = Self::initial();
         // Without the error: the load below shows its own dialog for it.
         app.lists_path = LocalStorage::default_lists_path().ok();
+        // Before the first frame, so it never shows another theme. It takes no
+        // lock, so it also works while another window holds it.
+        app.load_preferences();
         let load_lists_task = app.load_lists_task();
 
         (app, load_lists_task)
@@ -961,8 +964,14 @@ impl App {
         // The number is part of the identity of the timer: a new toast starts a
         // new timer with the full time, and the timer of a closed one stops.
         // Expanding the detail stops the timer too, and hiding it starts a new
-        // one, again with the full time.
-        let toast_timer = match self.warnings.timer_number() {
+        // one, again with the full time. It waits for the lists, because no
+        // toast shows without them: a warning from the start would run out
+        // behind the dialog of a held lock or of a failed load.
+        let toast_timer = match self
+            .warnings
+            .timer_number()
+            .filter(|_| self.lists.is_some())
+        {
             Some(number) => iced::time::every(TOAST_DURATION)
                 .with(number)
                 .map(|(number, _)| Message::ToastExpired(number)),
@@ -1639,6 +1648,22 @@ impl App {
     fn mark_changed(&mut self) {
         self.dirty = true;
         self.autosave.restart();
+    }
+
+    /// Reads the preferences next to `lists.json`, at once and not in the
+    /// background. Does nothing without that path. A failure keeps the defaults,
+    /// shows a toast and leaves the file as it is.
+    fn load_preferences(&mut self) {
+        let Some(directory) = self.lists_path.as_deref().and_then(Path::parent) else {
+            return;
+        };
+
+        match Preferences::load(directory) {
+            Ok(preferences) => self.preferences = preferences,
+            Err(error) => self
+                .warnings
+                .push(Warning::PreferencesLoadFailed(Arc::new(error))),
+        }
     }
 
     /// Writes the preferences next to `lists.json`. Does nothing in read-only
@@ -2480,6 +2505,47 @@ mod tests {
 
         assert_eq!(saved_preferences(&directory), r#"{"theme":"light"}"#);
         assert!(app.warnings.current().is_none());
+    }
+
+    #[test]
+    fn the_saved_theme_is_loaded() {
+        let directory = TempDir::new().unwrap();
+        let mut saving = app_with_preferences_in(&directory);
+        let _ = saving.update(Message::ThemeSelected(ThemeId::Graphite));
+        let mut app = app_with_preferences_in(&directory);
+
+        app.load_preferences();
+
+        assert_eq!(app.preferences.theme, ThemeId::Graphite);
+        assert!(app.warnings.current().is_none());
+    }
+
+    #[test]
+    fn a_damaged_preferences_file_warns_and_keeps_the_default_theme() {
+        let directory = TempDir::new().unwrap();
+        std::fs::write(directory.path().join("preferences.json"), "abc").unwrap();
+        let mut app = app_with_preferences_in(&directory);
+
+        app.load_preferences();
+
+        assert_eq!(app.preferences.theme, ThemeId::default());
+        assert!(matches!(
+            app.warnings.current(),
+            Some(Warning::PreferencesLoadFailed(_))
+        ));
+        assert_eq!(saved_preferences(&directory), "abc");
+    }
+
+    #[test]
+    fn the_time_of_a_toast_starts_once_the_lists_are_loaded() {
+        let mut app = App::initial();
+        let units = app.subscription().units();
+        app.warnings.push(Warning::ListsRecovered(None));
+        assert_eq!(app.subscription().units(), units);
+
+        app.lists = Some(ListManager::new());
+
+        assert_eq!(app.subscription().units(), units + 1);
     }
 
     #[test]

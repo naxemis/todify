@@ -33,7 +33,7 @@ pub mod text_editor;
 pub mod text_field;
 
 use iced::{Color, Font, Shadow, Vector, color, font::Weight};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 // Spacing and sizes (theme-independent)
 
@@ -356,7 +356,7 @@ pub const HIGH_CONTRAST: Palette = Palette {
 ///
 /// The display order and the labels follow `mockups/src/fixtures/themes.js`, and
 /// so do the IDs under which a theme is saved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeId {
     /// The default theme.
