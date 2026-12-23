@@ -597,6 +597,7 @@ function settingsScene(id, label, { themeMenuOpen = false, dataPath = DATA_PATH,
 const records = [
   welcomeScene('welcome', 'Welcome', false),
   welcomeScene('welcome-loading', 'Welcome · loading', true),
+  welcomeScene('welcome-warning', 'Welcome · warning', false, warningToast),
   welcomeScene(
     'welcome-load-error-work-anyway',
     'Welcome · load error, work anyway',
