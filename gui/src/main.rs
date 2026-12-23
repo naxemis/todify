@@ -2,10 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/gui-autosave
-// todo(app/save): Save 5 seconds after the last change.
-// todo(app/save): After a failed autosave, wait for the next change instead of retrying in a loop.
-
 // Branch: feat/gui-settings
 // todo(screens/settings): Add the settings screen state, messages and view.
 // todo(preferences): Save the chosen theme and load it at startup.

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
+mod autosave;
 mod mode;
 mod warnings;
 
@@ -24,12 +25,16 @@ use crate::overlays::{
 use crate::screens::{home, list, settings};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
+use autosave::AutosaveTimer;
 use mode::WorkingMode;
 use warnings::{Warning, WarningQueue};
 
 /// How long a toast stays before it closes itself. An expanded one stays; the
 /// full time starts again when its detail is hidden.
 const TOAST_DURATION: Duration = Duration::from_secs(10);
+
+/// How long after the last change of the lists they are saved on their own.
+const AUTOSAVE_DELAY: Duration = Duration::from_secs(5);
 
 /// How often read-only mode tries for the lock and reads the lists again on its
 /// own.
@@ -60,6 +65,9 @@ pub enum Message {
     ),
     /// The user pressed Ctrl+S, or Cmd+S on macOS.
     SaveRequested,
+    /// [`AUTOSAVE_DELAY`] passed after a change of the lists; holds the number
+    /// of that change.
+    AutosaveDue(u64),
     /// A save of the lists ended.
     ListsSaved(Result<DirectorySync, Arc<StorageError>>),
     /// The user asked to close the window; holds its ID.
@@ -365,6 +373,13 @@ pub struct App {
     /// Whether a save is running. Only one may run at a time, because every
     /// save writes the same temporary file.
     save_in_progress: bool,
+    /// Whether the user asked for the running save. Its failure then opens a
+    /// dialog; the failure of an autosave only shows a toast. It stays set for
+    /// the save that follows at once, because the request may have been for the
+    /// newer changes.
+    save_requested: bool,
+    /// The countdown to the next autosave.
+    autosave: AutosaveTimer,
     /// Whether a refresh is running. No other one starts until it ends.
     refresh_in_progress: bool,
     /// The number of failed refreshes in a row, which decides whether a failure
@@ -422,6 +437,8 @@ impl App {
             lists: None,
             dirty: false,
             save_in_progress: false,
+            save_requested: false,
+            autosave: AutosaveTimer::default(),
             refresh_in_progress: false,
             failed_refreshes: 0,
             pending_close: None,
@@ -501,10 +518,23 @@ impl App {
             }
             Message::AutoRefreshDue => self.refresh_lists_task(),
             Message::ListsRefreshed(result, storage) => self.finish_refresh(result, storage),
-            Message::SaveRequested => self.save_lists_task(),
+            Message::SaveRequested => self.requested_save_task(),
+            // The number is checked, because the message may have been on the
+            // way while the countdown stopped or started again, or while the
+            // question about unsaved changes opened.
+            Message::AutosaveDue(number) => {
+                if self.autosave_number() == Some(number) {
+                    self.save_lists_task()
+                } else {
+                    Task::none()
+                }
+            }
             Message::ListsSaved(Ok(directory_sync)) => {
                 self.save_in_progress = false;
                 self.warn_on_failed_sync(directory_sync);
+                // Also when another save starts right below: the toast would
+                // already be untrue.
+                self.warnings.remove_autosave_failure();
 
                 if matches!(
                     self.current_error,
@@ -526,6 +556,8 @@ impl App {
                     return self.save_lists_task();
                 }
 
+                self.save_requested = false;
+
                 match self.pending_close.take() {
                     Some(window_id) => window::close(window_id),
                     None => Task::none(),
@@ -534,6 +566,13 @@ impl App {
             Message::ListsSaved(Err(error)) => {
                 self.save_in_progress = false;
                 self.dirty = true;
+                // A change made while this save ran has started a countdown. It
+                // stops too: after a failure that lasts, autosave would only
+                // fail again. The next change starts it.
+                self.autosave.stop();
+                // Taken before the branches, so none of them can leave it set
+                // for a later autosave.
+                let save_requested = std::mem::take(&mut self.save_requested);
 
                 // The question about unsaved changes, when there is one, is
                 // the only place that tells about the failure: an error kept
@@ -549,9 +588,13 @@ impl App {
                 } else if let Some(question) = &mut self.close_question {
                     question.save_failed = true;
                     self.current_error = None;
-                } else {
+                } else if save_requested {
                     // No automatic retry: a lasting failure would loop forever.
                     self.current_error = Some(OpenError::new(Error::ListsSaveFailed(error)));
+                } else {
+                    // An autosave: a dialog would interrupt the user, so a toast
+                    // tells. Here too nothing retries until the next change.
+                    self.warnings.push(Warning::AutosaveFailed(error));
                 }
 
                 Task::none()
@@ -596,9 +639,9 @@ impl App {
                 };
 
                 self.pending_close = Some(question.window_id);
-                // Does nothing when a save is already running; the window then
-                // waits for that one.
-                self.save_lists_task()
+                // Starts nothing when a save is already running; the window
+                // then waits for that one.
+                self.requested_save_task()
             }
             Message::ErrorDismissed => {
                 self.current_error = None;
@@ -608,7 +651,7 @@ impl App {
             // to repeat; a new failure opens it again.
             Message::ErrorRetryRequested => {
                 match self.current_error.take().map(|open| open.error) {
-                    Some(Error::ListsSaveFailed(_)) => self.save_lists_task(),
+                    Some(Error::ListsSaveFailed(_)) => self.requested_save_task(),
                     Some(
                         Error::DataFolderUnavailable(_)
                         | Error::LockedByAnotherInstance(_)
@@ -881,9 +924,10 @@ impl App {
     }
 
     /// The timer of the visible toast, unless its detail is expanded, the
-    /// automatic refresh of read-only mode, and the events that no widget
-    /// reports: the release that ends a drag, the keyboard shortcuts and the
-    /// request to close the window. A release comes from here, not from a
+    /// countdown to an autosave, unless the question about unsaved changes is
+    /// open, the automatic refresh of read-only mode, and the events that no
+    /// widget reports: the release that ends a drag, the keyboard shortcuts and
+    /// the request to close the window. A release comes from here, not from a
     /// `mouse_area`, which stays silent when the cursor is outside it, also
     /// outside the window. It listens without a drag too: a quick click can
     /// press and release before a new subscription starts.
@@ -896,6 +940,16 @@ impl App {
             Some(number) => iced::time::every(TOAST_DURATION)
                 .with(number)
                 .map(|(number, _)| Message::ToastExpired(number)),
+            None => Subscription::none(),
+        };
+
+        // As above: a change starts a new timer with the full time. So does
+        // closing the question about unsaved changes, because the timer stops
+        // while the question is open.
+        let autosave_timer = match self.autosave_number() {
+            Some(number) => iced::time::every(AUTOSAVE_DELAY)
+                .with(number)
+                .map(|(number, _)| Message::AutosaveDue(number)),
             None => Subscription::none(),
         };
 
@@ -915,8 +969,19 @@ impl App {
             event::listen_with(shortcut_message),
             window::close_requests().map(Message::CloseRequested),
             toast_timer,
+            autosave_timer,
             auto_refresh,
         ])
+    }
+
+    /// The number of the autosave countdown that may end now. `None` when none
+    /// is running, and while the question about unsaved changes is open: a save
+    /// then would close it under the cursor, or write the changes that the user
+    /// wants to discard.
+    fn autosave_number(&self) -> Option<u64> {
+        self.autosave
+            .number()
+            .filter(|_| self.close_question.is_none())
     }
 
     pub fn view(&self) -> Element<'_, Message> {
@@ -1195,7 +1260,7 @@ impl App {
 
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
-            self.dirty = true;
+            self.mark_changed();
             self.list_form = None;
         }
     }
@@ -1244,7 +1309,7 @@ impl App {
 
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
-            self.dirty = true;
+            self.mark_changed();
             self.column_form = None;
         }
     }
@@ -1302,10 +1367,6 @@ impl App {
             return;
         };
 
-        // Not after the description: the name is already stored, also when the
-        // description then fails.
-        self.dirty = true;
-
         // The card exists from here on. If the description fails, the dialog
         // stays open with its texts, and because it now edits that card,
         // another submit cannot add a second one.
@@ -1322,6 +1383,11 @@ impl App {
         {
             self.card_form = None;
         }
+
+        // Also when the description failed: the name is already stored. At the
+        // end, because the method borrows all of `self`, and `list` and `form`
+        // borrow parts of it until here.
+        self.mark_changed();
     }
 
     /// Runs the action that the confirm dialog approved and closes the dialog.
@@ -1340,7 +1406,7 @@ impl App {
         match action {
             PendingAction::DeleteList(list_id) => {
                 if lists.remove(list_id).is_some() {
-                    self.dirty = true;
+                    self.mark_changed();
 
                     if self.selected_list == Some(list_id) {
                         self.selected_list = None;
@@ -1353,7 +1419,7 @@ impl App {
                 if let Some(list) = lists.get_mut_by_id(list_id)
                     && list.remove_column(column_id).is_ok()
                 {
-                    self.dirty = true;
+                    self.mark_changed();
                 }
             }
             PendingAction::DeleteCard {
@@ -1366,7 +1432,7 @@ impl App {
                 if let Some(list) = lists.get_mut_by_id(list_id)
                     && list.remove_card(column_id, card_id).is_some()
                 {
-                    self.dirty = true;
+                    self.mark_changed();
                 }
             }
         }
@@ -1533,8 +1599,18 @@ impl App {
         };
 
         if moved {
-            self.dirty = true;
+            self.mark_changed();
         }
+    }
+
+    /// Records a change of the lists and starts the countdown to an autosave
+    /// again. Every change of them goes through here, also one that a future
+    /// branch adds, so whatever must follow a change has one place. A failed
+    /// save is not a change: it sets `dirty` back itself and starts no
+    /// countdown.
+    fn mark_changed(&mut self) {
+        self.dirty = true;
+        self.autosave.restart();
     }
 
     /// Adds a warning when the data folder could not be synced after a write.
@@ -1726,12 +1802,26 @@ impl App {
         )
     }
 
+    /// Saves as [`Self::save_lists_task`] does and remembers that the user
+    /// asked, also when that save is one that was already running. Without a
+    /// save, such as in read-only mode or with nothing changed, it remembers
+    /// nothing.
+    fn requested_save_task(&mut self) -> Task<Message> {
+        let task = self.save_lists_task();
+
+        // After the call, which may have just started the save.
+        if self.save_in_progress {
+            self.save_requested = true;
+        }
+
+        task
+    }
+
     /// Starts saving the lists in the background; the only way to
     /// `save_lists`. Does nothing in read-only mode, when the lists are not
     /// loaded, when nothing changed or when a save is already running.
     fn save_lists_task(&mut self) -> Task<Message> {
-        // Autosave from `feat/gui-autosave` must go through here too, so this
-        // check covers it.
+        // Autosave goes through here too, so this check covers it.
         if self.mode == WorkingMode::ReadOnly {
             return Task::none();
         }
@@ -1761,6 +1851,9 @@ impl App {
         // Cleared now, not after the save: a change made while the save runs
         // sets it again, so that change is not lost.
         self.dirty = false;
+        // This save takes every change that the countdown was for, also when
+        // the user asked for it before the time ran out.
+        self.autosave.stop();
         self.save_in_progress = true;
 
         Task::perform(
@@ -2194,6 +2287,112 @@ mod tests {
         app.lists = Some(lists);
 
         (app, list_id, column_id, card_id)
+    }
+
+    #[test]
+    fn submitting_the_list_form_marks_a_change() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+        let _ = app.update(Message::CreateListRequested);
+        let _ = app.update(Message::ListNameChanged("New".to_owned()));
+
+        let _ = app.update(Message::ListFormSubmitted);
+
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn submitting_the_column_form_marks_a_change() {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::Normal);
+        let _ = app.update(Message::CreateColumnRequested(list_id));
+        let _ = app.update(Message::ColumnNameChanged("New".to_owned()));
+
+        let _ = app.update(Message::ColumnFormSubmitted);
+
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn submitting_the_card_form_marks_a_change() {
+        let (mut app, list_id, column_id, _) = app_with_a_card(WorkingMode::Normal);
+        let _ = app.update(Message::CreateCardRequested(list_id, column_id));
+        let _ = app.update(Message::CardNameChanged("New".to_owned()));
+
+        let _ = app.update(Message::CardFormSubmitted);
+
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn a_rejected_empty_name_marks_no_change() {
+        let (mut app, list_id, column_id, _) = app_with_a_card(WorkingMode::Normal);
+
+        // The name of a new item is empty until the user types one.
+        let _ = app.update(Message::CreateListRequested);
+        let _ = app.update(Message::ListFormSubmitted);
+        let _ = app.update(Message::CreateColumnRequested(list_id));
+        let _ = app.update(Message::ColumnFormSubmitted);
+        let _ = app.update(Message::CreateCardRequested(list_id, column_id));
+        let _ = app.update(Message::CardFormSubmitted);
+
+        // The forms stay open, so all three were submitted and rejected.
+        assert!(app.list_form.is_some());
+        assert!(app.column_form.is_some());
+        assert!(app.card_form.is_some());
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn every_confirmed_deletion_marks_a_change() {
+        let (_, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+        let requests = [
+            Message::DeleteListRequested(list_id),
+            Message::DeleteColumnRequested(list_id, column_id),
+            Message::DeleteCardRequested(list_id, column_id, card_id),
+        ];
+
+        for request in requests {
+            let case = format!("{request:?}");
+            let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+            let _ = app.update(request);
+
+            let _ = app.update(Message::PendingActionConfirmed);
+
+            assert!(app.dirty, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_drop_on_another_place_marks_a_change() {
+        let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+        let lists = app.lists.as_mut().unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let other_column_id = list.add_column("Other").unwrap();
+        let _ = app.update(Message::CardDragStarted(list_id, column_id, card_id));
+        let _ = app.update(Message::DropPlaceHovered(1, Some((other_column_id, 0))));
+
+        let _ = app.update(Message::DragReleased);
+
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn a_drop_on_the_own_place_marks_no_change() {
+        let (_, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+        let starts = [
+            Message::ColumnDragStarted(list_id, column_id),
+            Message::CardDragStarted(list_id, column_id, card_id),
+        ];
+
+        for start in starts {
+            let case = format!("{start:?}");
+            let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+            let _ = app.update(start);
+            assert!(app.drag.is_some(), "{case}");
+
+            let _ = app.update(Message::DragReleased);
+
+            assert!(!app.dirty, "{case}");
+        }
     }
 
     #[test]
@@ -2652,6 +2851,332 @@ mod tests {
     /// gives it back at once.
     fn lock_is_free(directory: &TempDir) -> bool {
         LocalStorage::with_data_directory(directory.path().to_path_buf()).is_ok()
+    }
+
+    /// An app with a storage in `directory` and one change that waits for the
+    /// autosave, and the number of its countdown.
+    fn changed_app(directory: &TempDir) -> (App, u64) {
+        let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+        app.local_storage = Some(storage_in(directory));
+        app.mark_changed();
+        let number = app.autosave_number().unwrap();
+
+        (app, number)
+    }
+
+    /// Ends the running save of `app` with an error.
+    fn fail_the_save(app: &mut App) {
+        let error = Arc::new(StorageError::DataDirectoryNotFound);
+
+        let _ = app.update(Message::ListsSaved(Err(error)));
+    }
+
+    #[test]
+    fn only_a_change_adds_the_autosave_timer() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+        let unchanged_units = app.subscription().units();
+        assert_eq!(unchanged_units, App::initial().subscription().units());
+
+        app.mark_changed();
+
+        assert_eq!(app.subscription().units(), unchanged_units + 1);
+    }
+
+    #[test]
+    fn the_current_number_starts_a_save() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, number) = changed_app(&directory);
+
+        let task = app.update(Message::AutosaveDue(number));
+
+        assert_eq!(task.units(), 1);
+        assert!(!app.dirty);
+        assert!(app.save_in_progress);
+        assert!(app.autosave.number().is_none());
+    }
+
+    #[test]
+    fn an_old_number_starts_no_save() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, old_number) = changed_app(&directory);
+        app.mark_changed();
+
+        let task = app.update(Message::AutosaveDue(old_number));
+
+        assert_eq!(task.units(), 0);
+        assert!(app.dirty);
+        assert!(!app.save_in_progress);
+        assert!(app.autosave_number().is_some());
+    }
+
+    #[test]
+    fn a_requested_save_stops_the_countdown() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, _) = changed_app(&directory);
+
+        let task = app.update(Message::SaveRequested);
+
+        assert_eq!(task.units(), 1);
+        assert!(app.autosave.number().is_none());
+    }
+
+    #[test]
+    fn the_open_question_holds_the_countdown_back() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, number) = changed_app(&directory);
+        let units = app.subscription().units();
+        let _ = app.update(Message::CloseRequested(window::Id::unique()));
+
+        let task = app.update(Message::AutosaveDue(number));
+
+        assert_eq!(task.units(), 0);
+        assert!(app.dirty);
+        assert!(app.close_question.is_some());
+        assert_eq!(app.subscription().units(), units - 1);
+
+        let _ = app.update(Message::ClosingCancelled);
+
+        assert_eq!(app.autosave_number(), Some(number));
+        assert_eq!(app.subscription().units(), units);
+    }
+
+    #[test]
+    fn after_a_failed_save_the_next_change_starts_the_countdown() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, number) = changed_app(&directory);
+        let _ = app.update(Message::AutosaveDue(number));
+
+        fail_the_save(&mut app);
+
+        assert!(app.dirty);
+        assert!(app.autosave.number().is_none());
+        app.mark_changed();
+        assert!(app.autosave_number().is_some());
+    }
+
+    #[test]
+    fn a_failed_save_stops_the_countdown_of_a_change_made_during_it() {
+        // A waiting close takes another branch of the failure.
+        for waiting_close in [false, true] {
+            let directory = TempDir::new().unwrap();
+            let (mut app, number) = changed_app(&directory);
+            let _ = app.update(Message::AutosaveDue(number));
+            app.mark_changed();
+            if waiting_close {
+                let _ = app.update(Message::CloseRequested(window::Id::unique()));
+            }
+
+            fail_the_save(&mut app);
+
+            assert!(app.dirty, "{waiting_close}");
+            assert!(app.autosave.number().is_none(), "{waiting_close}");
+            app.mark_changed();
+            assert!(app.autosave.number().is_some(), "{waiting_close}");
+        }
+    }
+
+    /// Ends the running save of `app` with success.
+    fn finish_the_save(app: &mut App) {
+        let _ = app.update(Message::ListsSaved(Ok(DirectorySync::Done)));
+    }
+
+    /// Changes the lists of `app` and lets the autosave start a save of them.
+    fn start_an_autosave(app: &mut App) {
+        app.mark_changed();
+        let number = app.autosave_number().unwrap();
+
+        let _ = app.update(Message::AutosaveDue(number));
+    }
+
+    /// Whether the visible toast of `app` tells about a failed autosave.
+    fn shows_autosave_warning(app: &App) -> bool {
+        matches!(app.warnings.current(), Some(Warning::AutosaveFailed(_)))
+    }
+
+    /// Whether `app` shows the dialog of a failed save.
+    fn shows_save_dialog(app: &App) -> bool {
+        matches!(
+            app.current_error,
+            Some(OpenError {
+                error: Error::ListsSaveFailed(_),
+                ..
+            })
+        )
+    }
+
+    #[test]
+    fn a_failed_autosave_shows_a_toast_and_no_dialog() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, number) = changed_app(&directory);
+        let _ = app.update(Message::AutosaveDue(number));
+
+        fail_the_save(&mut app);
+
+        assert!(shows_autosave_warning(&app));
+        assert!(app.current_error.is_none());
+    }
+
+    #[test]
+    fn a_failed_requested_save_and_retry_open_the_dialog_and_show_no_toast() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, _) = changed_app(&directory);
+        let _ = app.update(Message::SaveRequested);
+
+        fail_the_save(&mut app);
+
+        assert!(shows_save_dialog(&app));
+        assert!(app.warnings.current().is_none());
+
+        let task = app.update(Message::ErrorRetryRequested);
+        assert_eq!(task.units(), 1);
+        fail_the_save(&mut app);
+
+        assert!(shows_save_dialog(&app));
+        assert!(app.warnings.current().is_none());
+    }
+
+    #[test]
+    fn a_save_requested_during_an_autosave_opens_the_dialog_when_it_fails() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, number) = changed_app(&directory);
+        let _ = app.update(Message::AutosaveDue(number));
+
+        let task = app.update(Message::SaveRequested);
+        assert_eq!(task.units(), 0);
+        fail_the_save(&mut app);
+
+        assert!(shows_save_dialog(&app));
+        assert!(app.warnings.current().is_none());
+    }
+
+    #[test]
+    fn a_request_stays_for_the_save_that_follows_at_once() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, number) = changed_app(&directory);
+        let _ = app.update(Message::AutosaveDue(number));
+        // A change and Ctrl+S while the autosave runs.
+        app.mark_changed();
+        let _ = app.update(Message::SaveRequested);
+
+        finish_the_save(&mut app);
+        assert!(app.save_in_progress);
+        fail_the_save(&mut app);
+
+        assert!(shows_save_dialog(&app));
+        assert!(app.warnings.current().is_none());
+    }
+
+    #[test]
+    fn after_a_requested_save_a_failed_autosave_shows_a_toast_again() {
+        for requested_save_fails in [true, false] {
+            let directory = TempDir::new().unwrap();
+            let (mut app, _) = changed_app(&directory);
+            let _ = app.update(Message::SaveRequested);
+            if requested_save_fails {
+                fail_the_save(&mut app);
+                let _ = app.update(Message::ErrorDismissed);
+            } else {
+                finish_the_save(&mut app);
+            }
+
+            start_an_autosave(&mut app);
+            fail_the_save(&mut app);
+
+            assert!(shows_autosave_warning(&app), "{requested_save_fails}");
+            assert!(app.current_error.is_none(), "{requested_save_fails}");
+        }
+    }
+
+    #[test]
+    fn a_save_request_without_changes_is_not_remembered() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+
+        let task = app.update(Message::SaveRequested);
+
+        assert_eq!(task.units(), 0);
+        assert!(!app.save_requested);
+    }
+
+    #[test]
+    fn saving_and_closing_counts_as_a_request() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, _) = changed_app(&directory);
+        let _ = app.update(Message::CloseRequested(window::Id::unique()));
+
+        let _ = app.update(Message::SaveAndCloseRequested);
+
+        assert!(app.save_requested);
+    }
+
+    #[test]
+    fn a_failed_autosave_with_a_waiting_close_asks_and_shows_no_toast() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, number) = changed_app(&directory);
+        let _ = app.update(Message::AutosaveDue(number));
+        let _ = app.update(Message::CloseRequested(window::Id::unique()));
+
+        fail_the_save(&mut app);
+
+        let question = app.close_question.as_ref();
+        assert!(question.is_some_and(|question| question.save_failed));
+        assert!(app.warnings.current().is_none());
+        assert!(app.current_error.is_none());
+    }
+
+    #[test]
+    fn a_failure_told_by_the_question_forgets_the_request() {
+        // With a waiting close and with a question that is already open.
+        for waiting_close in [true, false] {
+            let directory = TempDir::new().unwrap();
+            let (mut app, _) = changed_app(&directory);
+            if waiting_close {
+                let _ = app.update(Message::SaveRequested);
+                let _ = app.update(Message::CloseRequested(window::Id::unique()));
+            } else {
+                let _ = app.update(Message::CloseRequested(window::Id::unique()));
+                let _ = app.update(Message::SaveRequested);
+            }
+            assert!(app.save_requested, "{waiting_close}");
+
+            fail_the_save(&mut app);
+
+            assert!(!app.save_requested, "{waiting_close}");
+            assert!(app.close_question.is_some(), "{waiting_close}");
+        }
+    }
+
+    #[test]
+    fn a_successful_save_removes_the_autosave_toast() {
+        // Also when a change made during that save starts the next one at once.
+        for changed_during_save in [false, true] {
+            let directory = TempDir::new().unwrap();
+            let (mut app, number) = changed_app(&directory);
+            let _ = app.update(Message::AutosaveDue(number));
+            fail_the_save(&mut app);
+            start_an_autosave(&mut app);
+            if changed_during_save {
+                app.mark_changed();
+            }
+
+            finish_the_save(&mut app);
+
+            assert!(app.warnings.current().is_none(), "{changed_during_save}");
+            assert_eq!(app.save_in_progress, changed_during_save);
+        }
+    }
+
+    #[test]
+    fn read_only_saves_nothing_when_the_autosave_is_due() {
+        let directory = TempDir::new().unwrap();
+        // With a change and a storage, so only the mode can stop the save.
+        let (mut app, number) = changed_app(&directory);
+        app.mode = WorkingMode::ReadOnly;
+
+        let task = app.update(Message::AutosaveDue(number));
+
+        assert_eq!(task.units(), 0);
+        assert!(app.dirty);
+        assert!(!app.save_in_progress);
     }
 
     #[test]

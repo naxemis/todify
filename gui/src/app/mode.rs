@@ -56,14 +56,15 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::ColumnDragStarted(..)
         | Message::CardDragStarted(..)
         | Message::WorkAnywayRequested => false,
-        // `SaveRequested` passes too: the save itself checks the mode, so that
-        // every way to a save is stopped in one place.
+        // `SaveRequested` and `AutosaveDue` pass too: the save itself checks
+        // the mode, so that every way to a save is stopped in one place.
         Message::ListsLoaded(_)
         | Message::StartupSnapshotSaved(_)
         | Message::RefreshRequested
         | Message::AutoRefreshDue
         | Message::ListsRefreshed(..)
         | Message::SaveRequested
+        | Message::AutosaveDue(_)
         | Message::ListsSaved(_)
         | Message::CloseRequested(_)
         | Message::ClosingCancelled
@@ -150,6 +151,7 @@ mod tests {
             Message::AutoRefreshDue,
             Message::ListsRefreshed(Ok(LoadOutcome::Missing), None),
             Message::SaveRequested,
+            Message::AutosaveDue(1),
             Message::ErrorRetryRequested,
             Message::QuitRequested,
         ];
