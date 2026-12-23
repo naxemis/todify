@@ -11,6 +11,7 @@ use iced::{
     window,
 };
 use std::cmp::Ordering;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use todify_core::errors::storage_error::StorageError;
@@ -99,6 +100,10 @@ pub enum Message {
     // Nothing sends it until the sidebar button from `feat/gui-settings`.
     #[expect(dead_code)]
     SettingsOpened,
+    /// The user clicked "← Back" on the Settings screen.
+    SettingsClosed,
+    /// The user chose a theme in Settings, also the one already in use.
+    ThemeSelected(ThemeId),
     /// The user clicked a list in the sidebar; holds its ID.
     ListSelected(u16),
     /// The cursor moved; holds its position in the window. The context menu
@@ -399,6 +404,9 @@ pub struct App {
     selected_list: Option<u16>,
     /// The color theme of the whole window.
     theme: ThemeId,
+    /// The path of `lists.json`, which Settings shows. `None` when the data
+    /// folder could not be found.
+    lists_path: Option<PathBuf>,
     /// The list name dialog, when it is open.
     list_form: Option<ListForm>,
     /// The column name dialog, when it is open.
@@ -422,6 +430,8 @@ pub struct App {
 impl App {
     pub fn new() -> (Self, Task<Message>) {
         let mut app = Self::initial();
+        // Without the error: the load below shows its own dialog for it.
+        app.lists_path = LocalStorage::default_lists_path().ok();
         let load_lists_task = app.load_lists_task();
 
         (app, load_lists_task)
@@ -447,6 +457,7 @@ impl App {
             current_error: None,
             selected_list: None,
             theme: ThemeId::default(),
+            lists_path: None,
             list_form: None,
             column_form: None,
             card_form: None,
@@ -720,6 +731,19 @@ impl App {
                 self.column_form = None;
                 self.card_form = None;
                 self.drag = None;
+                Task::none()
+            }
+            Message::SettingsClosed => {
+                // The selection stays, so it also tells where Settings was
+                // opened from: Home clears it.
+                self.current_screen = match self.selected_list {
+                    Some(_) => Screen::List,
+                    None => Screen::Home,
+                };
+                Task::none()
+            }
+            Message::ThemeSelected(theme) => {
+                self.theme = theme;
                 Task::none()
             }
             Message::ListSelected(list_id) => {
@@ -1017,7 +1041,7 @@ impl App {
                 self.drag.as_ref(),
                 read_only,
             ),
-            Screen::Settings => settings::view(palette),
+            Screen::Settings => settings::view(palette, self.theme, self.lists_path.as_deref()),
         };
 
         // The toast is under the menu and the dialogs, so it never covers their
@@ -2359,6 +2383,39 @@ mod tests {
 
             assert!(app.dirty, "{case}");
         }
+    }
+
+    #[test]
+    fn a_chosen_theme_becomes_the_theme() {
+        let mut app = App::initial();
+
+        for theme in ThemeId::ALL {
+            let _ = app.update(Message::ThemeSelected(theme));
+
+            assert_eq!(app.theme, theme);
+        }
+    }
+
+    #[test]
+    fn closing_settings_returns_to_the_selected_list() {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::Normal);
+        let _ = app.update(Message::ListSelected(list_id));
+        app.current_screen = Screen::Settings;
+
+        let _ = app.update(Message::SettingsClosed);
+
+        assert!(matches!(app.current_screen, Screen::List));
+        assert_eq!(app.selected_list, Some(list_id));
+    }
+
+    #[test]
+    fn closing_settings_without_a_selected_list_returns_home() {
+        let mut app = App::initial();
+        app.current_screen = Screen::Settings;
+
+        let _ = app.update(Message::SettingsClosed);
+
+        assert!(matches!(app.current_screen, Screen::Home));
     }
 
     #[test]

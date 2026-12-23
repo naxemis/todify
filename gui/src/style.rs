@@ -22,10 +22,6 @@
 //! The mockups define only rest and hover, so a pressed widget looks like a
 //! hovered one, and a disabled widget looks like an active one.
 
-// Not used yet: the Settings screen's spacing, dropdown and theme choice
-// (`feat/gui-settings`). Remove this once that screen is in.
-#![allow(dead_code)]
-
 pub mod button;
 pub mod container;
 pub mod context_menu;
@@ -81,6 +77,8 @@ pub const BUTTON_GAP: f32 = 8.0;
 /// Width of the dropdown field and its menu.
 pub const DROPDOWN_WIDTH: f32 = 200.0;
 /// Between the dropdown value and its arrow.
+// Not `expect`: the token test uses it, so in the tests it is not dead.
+#[allow(dead_code, reason = "`pick_list` of Iced has no setting for this gap")]
 pub const DROPDOWN_HANDLE_GAP: f32 = 8.0;
 /// Width of the context menu.
 pub const CONTEXT_MENU_WIDTH: f32 = 160.0;
