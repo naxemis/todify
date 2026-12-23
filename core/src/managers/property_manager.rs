@@ -89,7 +89,8 @@ impl PropertyManager {
             (PropertyKind::Text, PropertyValue::Text(_))
             | (PropertyKind::Number, PropertyValue::Number(_))
             | (PropertyKind::Date, PropertyValue::Date(_))
-            | (PropertyKind::Priority, PropertyValue::Priority(_)) => Ok(()),
+            | (PropertyKind::Priority, PropertyValue::Priority(_))
+            | (PropertyKind::Bool, PropertyValue::Bool(_)) => Ok(()),
             (PropertyKind::Choice, PropertyValue::Choice(option_id)) => property
                 .get_option_by_id(*option_id)
                 .map(|_| ())

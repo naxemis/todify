@@ -191,6 +191,9 @@ impl List {
 
     /// Sets a card's value of a property, or clears it when `value` is `None`.
     ///
+    /// [`PropertyValue::Bool`] with `false` clears it too, so that an unchecked box and
+    /// one that was never checked are saved the same way.
+    ///
     /// Nothing changes when an error is returned:
     /// [`PropertyError::PropertyNotFound`], [`PropertyError::WrongKind`] if the value
     /// does not fit the kind of the property, [`PropertyError::UnknownOptionId`], or
@@ -204,6 +207,8 @@ impl List {
     ) -> Result<(), PropertyError> {
         self.property_manager
             .check_value(property_id, value.as_ref())?;
+        // After the check, so `false` for another kind of property is still an error.
+        let value = value.filter(|value| *value != PropertyValue::Bool(false));
         self.get_column_by_id_mut(column_id)
             .and_then(|column| column.get_card_by_id_mut(card_id))
             .ok_or(PropertyError::CardNotFound)?
@@ -462,6 +467,7 @@ mod tests {
                 PropertyKind::Priority,
                 PropertyValue::Priority(Priority::High),
             ),
+            (PropertyKind::Bool, PropertyValue::Bool(true)),
         ];
         let mut expected = Vec::new();
         for (kind, value) in values {
@@ -494,6 +500,22 @@ mod tests {
     }
 
     #[test]
+    fn unchecking_a_box_leaves_no_value() {
+        let (mut list, [card, other_card]) = list_with_two_cards();
+        let id = list.add_property("Paid", PropertyKind::Bool, &[]).unwrap();
+        list.set_card_value(card.0, card.1, id, Some(PropertyValue::Bool(true)))
+            .unwrap();
+
+        for (column_id, card_id) in [card, other_card] {
+            list.set_card_value(column_id, card_id, id, Some(PropertyValue::Bool(false)))
+                .unwrap();
+        }
+
+        assert_eq!(value_of(&list, card, id), None);
+        assert_eq!(value_of(&list, other_card, id), None);
+    }
+
+    #[test]
     fn a_rejected_card_value_changes_nothing() {
         let (mut list, [card, _]) = list_with_two_cards();
         let id = add_status(&mut list);
@@ -502,6 +524,12 @@ mod tests {
 
         let cases = [
             (card, id, PropertyValue::Number(1), PropertyError::WrongKind),
+            (
+                card,
+                id,
+                PropertyValue::Bool(false),
+                PropertyError::WrongKind,
+            ),
             (
                 card,
                 id,

@@ -2870,6 +2870,23 @@ mod tests {
     }
 
     #[test]
+    fn creating_a_checkbox_property_saves_its_type() {
+        let (mut app, list_id) = app_with_the_properties_dialog();
+        let _ = app.update(Message::CreatePropertyRequested);
+        let _ = app.update(Message::PropertyNameChanged("Paid".to_owned()));
+        let _ = app.update(Message::PropertyKindSelected(PropertyKind::Bool));
+
+        let _ = app.update(Message::PropertyFormSubmitted);
+
+        assert_eq!(
+            properties_of_list(&app, list_id),
+            vec![("Paid", PropertyKind::Bool)]
+        );
+        assert!(!has_property_form(&app));
+        assert!(app.dirty);
+    }
+
+    #[test]
     fn creating_a_property_marks_a_change() {
         let (mut app, list_id) = app_with_the_properties_dialog();
         let _ = app.update(Message::CreatePropertyRequested);

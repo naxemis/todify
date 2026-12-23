@@ -18,6 +18,7 @@ pub(crate) fn kind_label(kind: PropertyKind) -> &'static str {
         PropertyKind::Number => "Number",
         PropertyKind::Date => "Date",
         PropertyKind::Priority => "Priority",
+        PropertyKind::Bool => "Checkbox",
         PropertyKind::Choice => "Choice",
     }
 }
@@ -52,11 +53,12 @@ pub(crate) struct KindOption(pub(crate) PropertyKind);
 impl KindOption {
     /// The entries of the dropdown, in their order. Core has no list of the
     /// types, so a new one has to be added here by hand.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self(PropertyKind::Text),
         Self(PropertyKind::Number),
         Self(PropertyKind::Date),
         Self(PropertyKind::Priority),
+        Self(PropertyKind::Bool),
         Self(PropertyKind::Choice),
     ];
 }

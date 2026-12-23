@@ -16,7 +16,8 @@ pub enum Priority {
 }
 
 // Full Release (card-sorting): comparing values is added there. The order of the
-// priorities and of a property's options is already their sorting order.
+// priorities and of a property's options is already their sorting order. A card
+// without a value of a `Bool` property has to sort there as `false`.
 /// The value of one property on one card. A card without a value has no entry at all.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum PropertyValue {
@@ -24,6 +25,8 @@ pub enum PropertyValue {
     Number(i64),
     Date(NaiveDate),
     Priority(Priority),
+    /// A card only ever holds `true`: `List::set_card_value` stores `false` as no value.
+    Bool(bool),
     /// The ID of one of the property's options.
     Choice(u16),
 }
@@ -50,7 +53,9 @@ impl PropertyValue {
                 Self::Number(input.parse().map_err(|_| PropertyError::InvalidNumber)?)
             }
             PropertyKind::Date => Self::Date(parse_date(input)?),
-            PropertyKind::Priority | PropertyKind::Choice => return Err(PropertyError::WrongKind),
+            PropertyKind::Priority | PropertyKind::Bool | PropertyKind::Choice => {
+                return Err(PropertyError::WrongKind);
+            }
         };
 
         Ok(Some(value))
@@ -130,7 +135,11 @@ mod tests {
 
     #[test]
     fn parse_a_kind_that_is_not_typed() {
-        for kind in [PropertyKind::Priority, PropertyKind::Choice] {
+        for kind in [
+            PropertyKind::Priority,
+            PropertyKind::Bool,
+            PropertyKind::Choice,
+        ] {
             let result = PropertyValue::parse(kind, "High");
 
             assert_eq!(result, Err(PropertyError::WrongKind));

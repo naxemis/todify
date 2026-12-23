@@ -1725,6 +1725,7 @@ mod tests {
                 PropertyKind::Priority,
                 PropertyValue::Priority(Priority::Medium),
             ),
+            (PropertyKind::Bool, PropertyValue::Bool(true)),
         ];
         for (kind, value) in values {
             let id = list.add_property("Name", kind, &[]).unwrap();

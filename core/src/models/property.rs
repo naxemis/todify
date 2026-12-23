@@ -13,6 +13,8 @@ pub enum PropertyKind {
     Number,
     Date,
     Priority,
+    /// True or false, such as a checkbox.
+    Bool,
     /// One of the options defined by the property.
     Choice,
 }
@@ -243,6 +245,7 @@ mod tests {
             PropertyKind::Number,
             PropertyKind::Date,
             PropertyKind::Priority,
+            PropertyKind::Bool,
         ];
 
         for kind in kinds {
