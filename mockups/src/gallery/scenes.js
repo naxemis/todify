@@ -463,7 +463,7 @@ const autosaveErrorToastExpanded = toastOverlay({
 const settingsLoadErrorToast = toastOverlay({
   title: 'Could not load settings',
   message:
-    'Todify is using the default settings. Your next choice in Settings will replace the settings file.',
+    'Todify is using the default settings. The settings file is damaged or cannot be read.',
   detail: `${DATA_DIR}preferences.json: expected value at line 1 column 1`,
 });
 
