@@ -1195,7 +1195,7 @@ impl App {
 
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
-            self.dirty = true;
+            self.mark_changed();
             self.list_form = None;
         }
     }
@@ -1244,7 +1244,7 @@ impl App {
 
         // On an error the form stays open, so the typed name is not lost.
         if result.is_ok() {
-            self.dirty = true;
+            self.mark_changed();
             self.column_form = None;
         }
     }
@@ -1302,10 +1302,6 @@ impl App {
             return;
         };
 
-        // Not after the description: the name is already stored, also when the
-        // description then fails.
-        self.dirty = true;
-
         // The card exists from here on. If the description fails, the dialog
         // stays open with its texts, and because it now edits that card,
         // another submit cannot add a second one.
@@ -1322,6 +1318,11 @@ impl App {
         {
             self.card_form = None;
         }
+
+        // Also when the description failed: the name is already stored. At the
+        // end, because the method borrows all of `self`, and `list` and `form`
+        // borrow parts of it until here.
+        self.mark_changed();
     }
 
     /// Runs the action that the confirm dialog approved and closes the dialog.
@@ -1340,7 +1341,7 @@ impl App {
         match action {
             PendingAction::DeleteList(list_id) => {
                 if lists.remove(list_id).is_some() {
-                    self.dirty = true;
+                    self.mark_changed();
 
                     if self.selected_list == Some(list_id) {
                         self.selected_list = None;
@@ -1353,7 +1354,7 @@ impl App {
                 if let Some(list) = lists.get_mut_by_id(list_id)
                     && list.remove_column(column_id).is_ok()
                 {
-                    self.dirty = true;
+                    self.mark_changed();
                 }
             }
             PendingAction::DeleteCard {
@@ -1366,7 +1367,7 @@ impl App {
                 if let Some(list) = lists.get_mut_by_id(list_id)
                     && list.remove_card(column_id, card_id).is_some()
                 {
-                    self.dirty = true;
+                    self.mark_changed();
                 }
             }
         }
@@ -1533,8 +1534,15 @@ impl App {
         };
 
         if moved {
-            self.dirty = true;
+            self.mark_changed();
         }
+    }
+
+    /// Records a change of the lists. Every change of them goes through here,
+    /// also one that a future branch adds, so whatever must follow a change has
+    /// one place. A failed save is not a change: it sets `dirty` back itself.
+    fn mark_changed(&mut self) {
+        self.dirty = true;
     }
 
     /// Adds a warning when the data folder could not be synced after a write.
@@ -2194,6 +2202,112 @@ mod tests {
         app.lists = Some(lists);
 
         (app, list_id, column_id, card_id)
+    }
+
+    #[test]
+    fn submitting_the_list_form_marks_a_change() {
+        let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+        let _ = app.update(Message::CreateListRequested);
+        let _ = app.update(Message::ListNameChanged("New".to_owned()));
+
+        let _ = app.update(Message::ListFormSubmitted);
+
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn submitting_the_column_form_marks_a_change() {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::Normal);
+        let _ = app.update(Message::CreateColumnRequested(list_id));
+        let _ = app.update(Message::ColumnNameChanged("New".to_owned()));
+
+        let _ = app.update(Message::ColumnFormSubmitted);
+
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn submitting_the_card_form_marks_a_change() {
+        let (mut app, list_id, column_id, _) = app_with_a_card(WorkingMode::Normal);
+        let _ = app.update(Message::CreateCardRequested(list_id, column_id));
+        let _ = app.update(Message::CardNameChanged("New".to_owned()));
+
+        let _ = app.update(Message::CardFormSubmitted);
+
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn a_rejected_empty_name_marks_no_change() {
+        let (mut app, list_id, column_id, _) = app_with_a_card(WorkingMode::Normal);
+
+        // The name of a new item is empty until the user types one.
+        let _ = app.update(Message::CreateListRequested);
+        let _ = app.update(Message::ListFormSubmitted);
+        let _ = app.update(Message::CreateColumnRequested(list_id));
+        let _ = app.update(Message::ColumnFormSubmitted);
+        let _ = app.update(Message::CreateCardRequested(list_id, column_id));
+        let _ = app.update(Message::CardFormSubmitted);
+
+        // The forms stay open, so all three were submitted and rejected.
+        assert!(app.list_form.is_some());
+        assert!(app.column_form.is_some());
+        assert!(app.card_form.is_some());
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn every_confirmed_deletion_marks_a_change() {
+        let (_, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+        let requests = [
+            Message::DeleteListRequested(list_id),
+            Message::DeleteColumnRequested(list_id, column_id),
+            Message::DeleteCardRequested(list_id, column_id, card_id),
+        ];
+
+        for request in requests {
+            let case = format!("{request:?}");
+            let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+            let _ = app.update(request);
+
+            let _ = app.update(Message::PendingActionConfirmed);
+
+            assert!(app.dirty, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_drop_on_another_place_marks_a_change() {
+        let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+        let lists = app.lists.as_mut().unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let other_column_id = list.add_column("Other").unwrap();
+        let _ = app.update(Message::CardDragStarted(list_id, column_id, card_id));
+        let _ = app.update(Message::DropPlaceHovered(1, Some((other_column_id, 0))));
+
+        let _ = app.update(Message::DragReleased);
+
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn a_drop_on_the_own_place_marks_no_change() {
+        let (_, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+        let starts = [
+            Message::ColumnDragStarted(list_id, column_id),
+            Message::CardDragStarted(list_id, column_id, card_id),
+        ];
+
+        for start in starts {
+            let case = format!("{start:?}");
+            let (mut app, ..) = app_with_a_card(WorkingMode::Normal);
+            let _ = app.update(start);
+            assert!(app.drag.is_some(), "{case}");
+
+            let _ = app.update(Message::DragReleased);
+
+            assert!(!app.dirty, "{case}");
+        }
     }
 
     #[test]
