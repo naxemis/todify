@@ -1,0 +1,12 @@
+{
+  "app_name": "Todify",
+  "window": {
+    "saving": "Todify | Saving...",
+    "unsaved": "Todify | Unsaved"
+  },
+  "welcome": {
+    "tagline": "Lists, columns and cards, saved on your computer.",
+    "loading": "Loading lists…",
+    "open_lists": "Open lists"
+  }
+}

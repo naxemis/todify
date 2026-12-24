@@ -30,6 +30,7 @@ use todify_core::models::list::List;
 use todify_core::models::property::{OptionDraft, Property, PropertyKind};
 use todify_core::models::property_value::{Priority, PropertyValue};
 
+use crate::locale::texts;
 use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, import_conflict, list_name, properties,
     property_form, sort_form, toast, unsaved_changes,
@@ -1318,14 +1319,14 @@ impl App {
     /// changes: they are saved right after it.
     pub fn title(&self) -> String {
         let title = if self.save_in_progress {
-            "Todify | Saving..."
+            &texts().window.saving
         } else if self.dirty {
-            "Todify | Unsaved"
+            &texts().window.unsaved
         } else {
-            "Todify"
+            &texts().app_name
         };
 
-        title.to_owned()
+        title.clone()
     }
 
     /// The timer of the visible toast, unless its detail is expanded, the
