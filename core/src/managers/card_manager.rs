@@ -199,6 +199,21 @@ impl CardManager {
 
         Ok(new_place)
     }
+
+    /// Whether the places of the cards are `0..len`, each used once, and every card is
+    /// consistent, is stored under its own ID, and has an ID below `next_id`.
+    pub(crate) fn is_consistent(&self) -> bool {
+        // `get_all` is ordered by place.
+        let places = self
+            .get_all()
+            .into_iter()
+            .map(|card| usize::from(card.get_place()));
+
+        places.eq(0..self.cards.len())
+            && self.cards.iter().all(|(&id, card)| {
+                card.get_id() == id && u32::from(id) < self.next_id && card.is_consistent()
+            })
+    }
 }
 
 impl Default for CardManager {

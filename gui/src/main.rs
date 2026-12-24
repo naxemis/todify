@@ -2,9 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/import-export (mockups first)
-// todo(core): Import and export lists to and from a file chosen by the user.
-
 // Branch: feat/localized-errors
 // todo(app/errors): Localize error messages once a second language or repeated wording appears.
 // todo(app/errors): Keep a gui/locales/*.json catalog embedded with include_str!, and map StorageError to a key in one function.

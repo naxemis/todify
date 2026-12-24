@@ -103,6 +103,14 @@ impl PropertyManager {
     pub(crate) fn get_all(&self) -> Vec<&Property> {
         self.properties.values().collect()
     }
+
+    /// Whether every property is consistent, is stored under its own ID, and has an ID
+    /// below `next_id`.
+    pub(crate) fn is_consistent(&self) -> bool {
+        self.properties.iter().all(|(&id, property)| {
+            property.get_id() == id && u32::from(id) < self.next_id && property.is_consistent()
+        })
+    }
 }
 
 impl Default for PropertyManager {

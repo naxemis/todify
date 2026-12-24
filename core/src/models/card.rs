@@ -81,6 +81,11 @@ impl Card {
     pub(crate) fn move_to(&mut self, new_place: u16) {
         self.card_place = new_place;
     }
+
+    /// Whether the name is not empty. The values are not checked.
+    pub(crate) fn is_consistent(&self) -> bool {
+        !self.name.trim().is_empty()
+    }
 }
 
 #[cfg(test)]

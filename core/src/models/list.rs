@@ -24,8 +24,6 @@ pub struct List {
     #[serde(default, skip_serializing_if = "PropertyManager::is_unused")]
     property_manager: PropertyManager,
     /// `None` while the cards are in their manual order.
-    // Full Release (import-export): the sorting is a part of the list, so an exported
-    // list has to keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     card_sort: Option<CardSort>,
 }
@@ -55,6 +53,11 @@ impl List {
     /// Replaces the list's name with `new_name`.
     pub(crate) fn rename(&mut self, new_name: &str) {
         self.name = new_name.to_owned();
+    }
+
+    /// Replaces the list's ID. The list has to be stored under the same ID.
+    pub(crate) fn change_id(&mut self, new_id: u16) {
+        self.id = new_id;
     }
 
     /// Adds a column to the list and returns its generated ID.
@@ -444,6 +447,17 @@ impl List {
 
         let target_column = self.get_column_by_id_mut(target_column_id).unwrap();
         target_column.insert_card(removed_card, target_place)
+    }
+
+    /// Whether the name is not empty and the columns and the property definitions are
+    /// consistent.
+    ///
+    /// The card values and the sorting are not checked against the definitions: a value
+    /// that no definition matches and sorting by a missing property are tolerated.
+    pub(crate) fn is_consistent(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.column_manager.is_consistent()
+            && self.property_manager.is_consistent()
     }
 }
 

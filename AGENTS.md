@@ -14,6 +14,10 @@ formatting and lints. Work happens on working branches merged into `dev`; releas
 candidates go from `dev` to `rc/<version>/rc-<number>` branches (for example
 `rc/1.0.0/rc-1`); `main` holds full releases only.
 
+Working branches are squash-merged into `dev`. Release candidate branches are created
+directly from `dev`, and the final one is merged into `main` with a merge commit, never
+squashed or rebased.
+
 ## Standing rules
 
 - Do not edit files. Deliver proposals, not changes.

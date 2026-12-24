@@ -6,3 +6,4 @@ pub mod column_error;
 pub mod list_error;
 pub mod property_error;
 pub mod storage_error;
+pub mod transfer_error;

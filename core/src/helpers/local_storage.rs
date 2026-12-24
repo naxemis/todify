@@ -14,10 +14,12 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::sync::Arc;
 
-/// On-disk layout of the lists files: the format version followed by the list data.
+/// On-disk layout of the lists files and of exported files: the format version followed
+/// by the list data.
 ///
-/// `lists.json` and `startup_lists.json` are written with this layout. `presave_lists.json`
-/// is a byte copy of `lists.json`, so it has the same layout.
+/// `lists.json`, `startup_lists.json` and the files written by
+/// [`export_lists`](crate::helpers::list_transfer::export_lists) have this layout.
+/// `presave_lists.json` is a byte copy of `lists.json`, so it has the same layout.
 ///
 /// The fields of [`ListManager`] are flattened into the same JSON object.
 #[derive(Serialize, Clone)]
@@ -75,7 +77,7 @@ impl LocalStorage {
     pub const FORMAT_VERSION: u16 = 1;
 
     /// Subdirectory of the data directory that holds all the files.
-    const APP_DIRECTORY_NAME: &str = "todify";
+    pub(super) const APP_DIRECTORY_NAME: &str = "todify";
     const LISTS_FILE_NAME: &str = "lists.json";
     const PRESAVE_LISTS_FILE_NAME: &str = "presave_lists.json";
     const STARTUP_LISTS_FILE_NAME: &str = "startup_lists.json";
@@ -391,8 +393,7 @@ impl LocalStorage {
     /// `temp` is removed and `target` keeps its previous content.
     ///
     /// Returns [`StorageError::Io`] with the path of the failed step.
-    fn replace_atomically(
-        &self,
+    pub(super) fn replace_atomically(
         data: &[u8],
         temp: &Path,
         target: &Path,
@@ -432,6 +433,19 @@ impl LocalStorage {
         }
     }
 
+    /// Serializes `manager` as JSON in the [`ListsFile`] layout, with the current format
+    /// version.
+    ///
+    /// Returns [`StorageError::Serialization`] if the data cannot be serialized.
+    pub(super) fn serialize_lists(manager: &ListManager) -> Result<String, StorageError> {
+        let lists_file = ListsFile {
+            format_version: Self::FORMAT_VERSION,
+            list_manager: manager,
+        };
+
+        serde_json::to_string(&lists_file).map_err(|source| StorageError::Serialization { source })
+    }
+
     /// Serializes `manager` with the current format version and replaces `target` with it.
     ///
     /// The data is written to `temp` first and then renamed to `target`, after which the
@@ -448,15 +462,9 @@ impl LocalStorage {
         temp: &Path,
         target: &Path,
     ) -> Result<DirectorySync, StorageError> {
-        let lists_file = ListsFile {
-            format_version: Self::FORMAT_VERSION,
-            list_manager: manager,
-        };
+        let data = Self::serialize_lists(manager)?;
 
-        let data = serde_json::to_string(&lists_file)
-            .map_err(|source| StorageError::Serialization { source })?;
-
-        self.replace_atomically(data.as_bytes(), temp, target)?;
+        Self::replace_atomically(data.as_bytes(), temp, target)?;
 
         Ok(Self::sync_app_directory(&self.app_directory))
     }
@@ -475,7 +483,7 @@ impl LocalStorage {
             Ok(None) => Ok(None),
             Ok(Some(data)) => match Self::parse_lists_bytes(&self.lists_path, &data) {
                 Ok(_) => {
-                    self.replace_atomically(
+                    Self::replace_atomically(
                         &data,
                         &self.temp_presave_lists_path,
                         &self.presave_lists_path,
@@ -514,7 +522,7 @@ impl LocalStorage {
             .app_directory
             .join(format!("lists.corrupt-{date}.json"));
 
-        self.replace_atomically(&data, &self.temp_corrupt_lists_path, &corrupt_lists_path)?;
+        Self::replace_atomically(&data, &self.temp_corrupt_lists_path, &corrupt_lists_path)?;
 
         let directory_sync = Self::sync_app_directory(&self.app_directory);
 
@@ -528,7 +536,7 @@ impl LocalStorage {
     /// Returns [`StorageError::Deserialization`] if the data is not valid JSON or does not
     /// match the list format, or [`StorageError::UnsupportedFormatVersion`] if the version
     /// differs from [`Self::FORMAT_VERSION`]. `path` is used only for the error.
-    fn parse_lists_bytes(path: &Path, data: &[u8]) -> Result<ListManager, StorageError> {
+    pub(super) fn parse_lists_bytes(path: &Path, data: &[u8]) -> Result<ListManager, StorageError> {
         let mut document: serde_json::Value =
             serde_json::from_slice(data).map_err(|source| StorageError::Deserialization {
                 path: path.to_path_buf(),

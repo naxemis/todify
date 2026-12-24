@@ -1,26 +1,30 @@
 <!--
   Home screen: shown when no list is selected. Built on SidebarLayout; the
-  content is a header ("Lists" and a "New list" button) above a centered hint
-  that tells the user to pick a list in the sidebar, with a summary of all
-  lists under it (for example "4 lists · 9 columns · 11 cards"). The lists themselves are
-  only in the sidebar. While there are lists, a second line under the summary
-  says "Right-click a list for options" (not in read-only mode).
+  content is a header ("Lists" and the buttons "Import", "Export all" and "New
+  list") above a centered hint that tells the user to pick a list in the
+  sidebar, with a summary of all lists under it (for example
+  "4 lists · 9 columns · 11 cards"). The lists themselves are only in the
+  sidebar. While there are lists, a second line under the summary says
+  "Right-click a list for options".
   Receives `lists` (all lists, in display order) and `readOnly` (Boolean,
   default false; true when the app runs in read-only mode). Holds no state of
   its own.
   Emits `select` (id of the clicked sidebar item), `menu` (id of the
   right-clicked list), `home` and `settings` (no parameter), each forwarded
   from SidebarLayout unchanged. Emits `create` (no parameter) when "New list"
-  or "Create your first list" is clicked. The screen creates, renames and
-  deletes nothing itself; the parent decides. Naming a list happens in the
-  list name dialog, not here.
+  or "Create your first list" is clicked, `import` (no parameter) when "Import"
+  is clicked and `export-all` (no parameter) when "Export all" is clicked. The
+  screen creates, renames, deletes, imports and exports nothing itself; the
+  parent decides. Naming a list happens in the list name dialog, not here.
   Nothing is selected in the sidebar, because Home is not a list.
   Nothing scrolls on this screen; the lists scroll in the sidebar.
-  Edge cases: no lists hides "New list" from the header and shows the empty
-  state "No lists yet" with a "Create your first list" button instead of the
-  hint. In read-only mode the header shows a "Read-only" label instead of
-  "New list" (also with no lists), the empty state has no button, and there is
-  no right-click line. One list, column or card uses the singular ("1 list",
+  Edge cases: with no lists the header has no buttons, and the empty state
+  "No lists yet" with a "Create your first list" button and an "Import" button
+  under it replaces the hint. In read-only mode the header has no "Import" and
+  no "New list", only "Export all" (while there are lists) and a "Read-only"
+  label (also with no lists), and the empty state has no buttons. The
+  right-click line stays in read-only mode, because the list menu still has
+  "Export" there. One list, column or card uses the singular ("1 list",
   "1 column", "1 card"), and zero is plural ("0 columns").
   Counterpart in the GUI: gui/src/screens/home.rs.
 -->
@@ -32,13 +36,15 @@ import SidebarLayout from './SidebarLayout.vue';
 defineProps({
   /** @type {import('vue').PropType<import('../fixtures/model.js').List[]>} */
   lists: { type: Array, required: true },
-  /** True when the app runs in read-only mode: no list creation and no right-click hint. */
+  /** True when the app runs in read-only mode: no list creation and no import. */
   readOnly: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
   'select',
   'create',
+  'import',
+  'export-all',
   'menu',
   'home',
   'settings',
@@ -76,19 +82,24 @@ function summary(lists) {
     <div class="content">
       <div class="header">
         <span class="title">Lists</span>
+        <template v-if="lists.length > 0">
+          <Button v-if="!readOnly" variant="secondary" @click="emit('import')">Import</Button>
+          <Button variant="secondary" @click="emit('export-all')">Export all</Button>
+          <Button v-if="!readOnly" variant="primary" @click="emit('create')">New list</Button>
+        </template>
         <span v-if="readOnly" class="read-only">Read-only</span>
-        <Button v-else-if="lists.length > 0" variant="primary" @click="emit('create')">
-          New list
-        </Button>
       </div>
       <div v-if="lists.length > 0" class="empty">
         <span class="hint">Select a list in the sidebar to start working</span>
         <span class="empty-text">{{ summary(lists) }}</span>
-        <span v-if="!readOnly" class="empty-text">Right-click a list for options</span>
+        <span class="empty-text">Right-click a list for options</span>
       </div>
       <div v-else class="empty">
         <span class="empty-text">No lists yet</span>
-        <Button v-if="!readOnly" variant="primary" @click="emit('create')">Create your first list</Button>
+        <template v-if="!readOnly">
+          <Button variant="primary" @click="emit('create')">Create your first list</Button>
+          <Button variant="secondary" @click="emit('import')">Import</Button>
+        </template>
       </div>
     </div>
   </SidebarLayout>

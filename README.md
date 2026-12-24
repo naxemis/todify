@@ -39,13 +39,13 @@ The author chose the color palettes and decided how each part should look and be
 
 ### Full Release
 
-- [ ] Import and export lists to and from the user's desktop
+- [x] Import and export lists to and from the user's desktop
 - [x] Add, delete, and rename card properties (e.g. deadline date, priority, etc.)
 - [x] Sort cards by their properties
 - [x] Welcome screen
 - [x] Settings screen and user preferences
 - [x] Read-only mode and working with a corrupt lists file
-- [ ] Autosave after a period of inactivity
+- [x] Autosave after a period of inactivity
 - [x] Single-instance lock
 - [x] Warnings shown as toasts
 - [ ] Localized error messages
