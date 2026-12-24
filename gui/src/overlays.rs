@@ -7,5 +7,6 @@ pub(crate) mod error;
 pub(crate) mod list_name;
 pub(crate) mod properties;
 pub(crate) mod property_form;
+pub(crate) mod sort_form;
 pub(crate) mod toast;
 pub(crate) mod unsaved_changes;

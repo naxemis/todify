@@ -22,13 +22,14 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 use todify_core::models::card::Card;
+use todify_core::models::card_sort::{CardSort, SortDirection};
 use todify_core::models::list::List;
 use todify_core::models::property::{OptionDraft, Property, PropertyKind};
 use todify_core::models::property_value::{Priority, PropertyValue};
 
 use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, list_name, properties, property_form,
-    toast, unsaved_changes,
+    sort_form, toast, unsaved_changes,
 };
 use crate::preferences::Preferences;
 use crate::screens::{home, list, settings, welcome};
@@ -202,6 +203,17 @@ pub enum Message {
     PropertyFormSubmitted,
     /// The user closed the property dialog without saving.
     PropertyFormCancelled,
+    /// The user clicked "Sort" in the list header; holds the list ID.
+    SortRequested(u16),
+    /// The user chose a property in the sort dialog; holds its ID, `None` for
+    /// "None".
+    SortPropertySelected(Option<u16>),
+    /// The user chose a direction in the sort dialog.
+    SortDirectionSelected(SortDirection),
+    /// The user clicked "Apply" in the sort dialog.
+    SortFormSubmitted,
+    /// The user closed the sort dialog without applying.
+    SortFormCancelled,
     /// The user confirmed the confirm dialog.
     PendingActionConfirmed,
     /// The user closed the confirm dialog without confirming.
@@ -428,6 +440,17 @@ pub(crate) struct PropertiesDialog {
     pub(crate) form: Option<PropertyForm>,
 }
 
+/// The state of the open sort dialog.
+pub(crate) struct SortForm {
+    /// The ID of the list that it sorts.
+    pub(crate) list_id: u16,
+    /// The ID of the property to sort by, `None` for "None".
+    pub(crate) property_id: Option<u16>,
+    /// The chosen direction. It stays while "None" is chosen, when the dialog
+    /// does not show it.
+    pub(crate) direction: SortDirection,
+}
+
 /// What the context menu acts on.
 pub(crate) enum MenuTarget {
     /// Holds the ID of the list.
@@ -564,6 +587,8 @@ pub struct App {
     card_form: Option<CardForm>,
     /// The Properties dialog, when it is open, with the property dialog in it.
     properties_dialog: Option<PropertiesDialog>,
+    /// The sort dialog, when it is open.
+    sort_form: Option<SortForm>,
     /// The last known cursor position in the window, kept to place the
     /// context menu and to measure the cursor movement.
     cursor_position: Point,
@@ -616,6 +641,7 @@ impl App {
             column_form: None,
             card_form: None,
             properties_dialog: None,
+            sort_form: None,
             cursor_position: Point::ORIGIN,
             cursor_movement: Vector::ZERO,
             context_menu: None,
@@ -878,6 +904,7 @@ impl App {
                 self.column_form = None;
                 self.card_form = None;
                 self.properties_dialog = None;
+                self.sort_form = None;
                 self.drag = None;
                 Task::none()
             }
@@ -887,6 +914,7 @@ impl App {
                 self.column_form = None;
                 self.card_form = None;
                 self.properties_dialog = None;
+                self.sort_form = None;
                 self.drag = None;
                 Task::none()
             }
@@ -913,6 +941,7 @@ impl App {
                 self.column_form = None;
                 self.card_form = None;
                 self.properties_dialog = None;
+                self.sort_form = None;
                 self.drag = None;
                 Task::none()
             }
@@ -1132,6 +1161,30 @@ impl App {
                 if let Some(dialog) = &mut self.properties_dialog {
                     dialog.form = None;
                 }
+                Task::none()
+            }
+            Message::SortRequested(list_id) => {
+                self.request_sort(list_id);
+                Task::none()
+            }
+            Message::SortPropertySelected(property_id) => {
+                if let Some(form) = &mut self.sort_form {
+                    form.property_id = property_id;
+                }
+                Task::none()
+            }
+            Message::SortDirectionSelected(direction) => {
+                if let Some(form) = &mut self.sort_form {
+                    form.direction = direction;
+                }
+                Task::none()
+            }
+            Message::SortFormSubmitted => {
+                self.submit_sort_form();
+                Task::none()
+            }
+            Message::SortFormCancelled => {
+                self.sort_form = None;
                 Task::none()
             }
             Message::PendingActionConfirmed => {
@@ -1420,6 +1473,14 @@ impl App {
                 Some(form) => property_form::view(palette, form),
                 None => properties::view(palette, list),
             });
+        }
+
+        // Also hidden while the confirm dialog is open, for the same reason.
+        if question.is_none()
+            && let Some(form) = &self.sort_form
+            && let Some(list) = lists.get_by_id(form.list_id)
+        {
+            layers = layers.push(sort_form::view(palette, form, list.get_all_properties()));
         }
 
         // The confirm dialog is above the forms: it asks about an action that
@@ -1911,6 +1972,60 @@ impl App {
             }
             // The form stays open, so the typed texts are not lost.
             Err(error) => form.error = Some(error),
+        }
+    }
+
+    /// Opens the sort dialog with the current sorting of the list, or with
+    /// "None" and ascending when it has none. Does nothing when the list does
+    /// not exist.
+    fn request_sort(&mut self, list_id: u16) {
+        let Some(list) = self
+            .lists
+            .as_ref()
+            .and_then(|lists| lists.get_by_id(list_id))
+        else {
+            return;
+        };
+
+        let sort = list.get_card_sort();
+
+        self.sort_form = Some(SortForm {
+            list_id,
+            property_id: sort.map(|sort| sort.property_id),
+            direction: sort.map_or(SortDirection::Ascending, |sort| sort.direction),
+        });
+    }
+
+    /// Closes the sort dialog and saves its choice in the list. The sorting that
+    /// the list already has is not a change. When the list does not exist or
+    /// core rejects the sorting, nothing changes.
+    fn submit_sort_form(&mut self) {
+        // `take` closes the dialog, whatever happens next.
+        let Some(form) = self.sort_form.take() else {
+            return;
+        };
+
+        let Some(list) = self
+            .lists
+            .as_mut()
+            .and_then(|lists| lists.get_mut_by_id(form.list_id))
+        else {
+            return;
+        };
+
+        // Without a property there is no sorting, so the direction of "None"
+        // never counts as a change.
+        let sort = form.property_id.map(|property_id| CardSort {
+            property_id,
+            direction: form.direction,
+        });
+
+        if list.get_card_sort() == sort {
+            return;
+        }
+
+        if list.set_card_sort(sort).is_ok() {
+            self.mark_changed();
         }
     }
 
@@ -3132,6 +3247,162 @@ mod tests {
 
             assert!(app.properties_dialog.is_none(), "{case}");
         }
+    }
+
+    /// The sorting of the list `list_id` in `app`.
+    fn card_sort_of_list(app: &App, list_id: u16) -> Option<CardSort> {
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+
+        list.get_card_sort()
+    }
+
+    /// The property and the direction that the open sort dialog of `app` shows.
+    fn sort_choice(app: &App) -> (Option<u16>, SortDirection) {
+        let form = app.sort_form.as_ref().unwrap();
+
+        (form.property_id, form.direction)
+    }
+
+    /// Sorts the list `list_id` of `app` through the dialog.
+    fn apply_sort(app: &mut App, list_id: u16, property_id: u16, direction: SortDirection) {
+        let _ = app.update(Message::SortRequested(list_id));
+        let _ = app.update(Message::SortPropertySelected(Some(property_id)));
+        let _ = app.update(Message::SortDirectionSelected(direction));
+        let _ = app.update(Message::SortFormSubmitted);
+    }
+
+    /// As [`app_with_a_property`], with the list sorted by it in descending
+    /// order and no change to save.
+    fn app_with_a_sorted_list() -> (App, u16, u16) {
+        let (mut app, list_id, property_id) = app_with_a_property();
+        apply_sort(&mut app, list_id, property_id, SortDirection::Descending);
+        app.dirty = false;
+
+        (app, list_id, property_id)
+    }
+
+    #[test]
+    fn applying_a_sort_saves_it_in_the_list_and_marks_a_change() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+
+        apply_sort(&mut app, list_id, property_id, SortDirection::Descending);
+
+        assert_eq!(
+            card_sort_of_list(&app, list_id),
+            Some(CardSort {
+                property_id,
+                direction: SortDirection::Descending,
+            })
+        );
+        assert!(app.sort_form.is_none());
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn applying_none_removes_the_sort_and_marks_a_change() {
+        let (mut app, list_id, _) = app_with_a_sorted_list();
+        let _ = app.update(Message::SortRequested(list_id));
+        let _ = app.update(Message::SortPropertySelected(None));
+
+        let _ = app.update(Message::SortFormSubmitted);
+
+        assert_eq!(card_sort_of_list(&app, list_id), None);
+        assert!(app.sort_form.is_none());
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn applying_the_same_choice_marks_no_change() {
+        let (mut sorted, sorted_id, _) = app_with_a_sorted_list();
+        let (mut unsorted, unsorted_id, _) = app_with_a_property();
+        let _ = sorted.update(Message::SortRequested(sorted_id));
+        let _ = unsorted.update(Message::SortRequested(unsorted_id));
+        // The direction of "None" is not a part of any sorting.
+        let _ = unsorted.update(Message::SortDirectionSelected(SortDirection::Descending));
+
+        for mut app in [sorted, unsorted] {
+            let _ = app.update(Message::SortFormSubmitted);
+
+            assert!(app.sort_form.is_none());
+            assert!(!app.dirty);
+        }
+    }
+
+    #[test]
+    fn applying_a_missing_property_changes_nothing() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+        let before = card_sort_of_list(&app, list_id);
+
+        apply_sort(&mut app, list_id, property_id + 1, SortDirection::Ascending);
+
+        assert_eq!(card_sort_of_list(&app, list_id), before);
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn cancelling_the_sort_dialog_changes_nothing() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+        let _ = app.update(Message::SortRequested(list_id));
+        let _ = app.update(Message::SortPropertySelected(Some(property_id)));
+
+        let _ = app.update(Message::SortFormCancelled);
+
+        assert_eq!(card_sort_of_list(&app, list_id), None);
+        assert!(app.sort_form.is_none());
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn the_sort_dialog_opens_with_the_current_choice() {
+        let (mut unsorted, unsorted_id, _) = app_with_a_property();
+        let (mut sorted, sorted_id, property_id) = app_with_a_sorted_list();
+
+        let _ = unsorted.update(Message::SortRequested(unsorted_id));
+        let _ = sorted.update(Message::SortRequested(sorted_id));
+
+        assert_eq!(sort_choice(&unsorted), (None, SortDirection::Ascending));
+        assert_eq!(
+            sort_choice(&sorted),
+            (Some(property_id), SortDirection::Descending)
+        );
+    }
+
+    #[test]
+    fn a_missing_list_opens_no_sort_dialog() {
+        let (mut app, list_id, _) = app_with_a_property();
+
+        let _ = app.update(Message::SortRequested(list_id + 1));
+
+        assert!(app.sort_form.is_none());
+    }
+
+    #[test]
+    fn leaving_the_list_closes_the_sort_dialog() {
+        let (_, list_id, _) = app_with_a_property();
+        let messages = [
+            Message::HomeOpened,
+            Message::SettingsOpened,
+            Message::ListSelected(list_id),
+        ];
+
+        for message in messages {
+            let case = format!("{message:?}");
+            let (mut app, list_id, _) = app_with_a_property();
+            let _ = app.update(Message::SortRequested(list_id));
+
+            let _ = app.update(message);
+
+            assert!(app.sort_form.is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn read_only_opens_no_sort_dialog() {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::ReadOnly);
+
+        let _ = app.update(Message::SortRequested(list_id));
+
+        assert!(app.sort_form.is_none());
     }
 
     #[test]

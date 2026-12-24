@@ -59,6 +59,10 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::PropertyOptionMovedDown(_)
         | Message::PropertyOptionRemoved(_)
         | Message::PropertyFormSubmitted
+        | Message::SortRequested(_)
+        | Message::SortPropertySelected(_)
+        | Message::SortDirectionSelected(_)
+        | Message::SortFormSubmitted
         | Message::ListNameChanged(_)
         | Message::ColumnNameChanged(_)
         | Message::CardNameChanged(_)
@@ -102,6 +106,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::CardFormCancelled
         | Message::PropertiesClosed
         | Message::PropertyFormCancelled
+        | Message::SortFormCancelled
         | Message::PendingActionCancelled
         | Message::DropPlaceHovered(..)
         | Message::DropPlaceLeft
@@ -119,6 +124,7 @@ mod tests {
     use crate::style::ThemeId;
     use iced::widget::text_editor;
     use todify_core::helpers::load_outcome::LoadOutcome;
+    use todify_core::models::card_sort::SortDirection;
     use todify_core::models::property::PropertyKind;
 
     /// Every message that read-only mode stops.
@@ -148,6 +154,10 @@ mod tests {
             Message::PropertyOptionMovedDown(0),
             Message::PropertyOptionRemoved(0),
             Message::PropertyFormSubmitted,
+            Message::SortRequested(1),
+            Message::SortPropertySelected(Some(1)),
+            Message::SortDirectionSelected(SortDirection::Descending),
+            Message::SortFormSubmitted,
             Message::ListNameChanged("Name".to_owned()),
             Message::ColumnNameChanged("Name".to_owned()),
             Message::CardNameChanged("Name".to_owned()),
@@ -185,6 +195,7 @@ mod tests {
             Message::SettingsClosed,
             Message::PropertiesClosed,
             Message::PropertyFormCancelled,
+            Message::SortFormCancelled,
             Message::ThemeSelected(ThemeId::Light),
             Message::RefreshRequested,
             Message::AutoRefreshDue,
