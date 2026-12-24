@@ -2,6 +2,7 @@
 // AGPL 3.0
 
 mod autosave;
+mod errors;
 mod mode;
 mod transfer;
 mod warnings;
@@ -40,6 +41,7 @@ use crate::screens::{home, list, settings, welcome};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
 use autosave::AutosaveTimer;
+use errors::{error_detail, transfer_error_detail};
 use mode::WorkingMode;
 use warnings::{Warning, WarningQueue};
 
@@ -2959,55 +2961,6 @@ fn storage_open_error(error: StorageError) -> Error {
     }
 }
 
-/// The technical detail of `error`, which the error dialog and the toast hide
-/// behind "More details".
-// Full Release (app/errors): these texts move to the message catalog.
-fn error_detail(error: &StorageError) -> String {
-    match error {
-        StorageError::Io { path, source } => format!("{}: {source}", path.display()),
-        StorageError::Serialization { source } => source.to_string(),
-        StorageError::Deserialization { path, source } => {
-            format!("{}: {source}", path.display())
-        }
-        StorageError::DataDirectoryNotFound => {
-            "The system data folder could not be found.".to_owned()
-        }
-        StorageError::UnsupportedFormatVersion {
-            path,
-            version_found,
-        } => format!(
-            "{}: format version {version_found} is not supported",
-            path.display()
-        ),
-        StorageError::LockedByAnotherInstance { path } => {
-            format!("{}: locked by another instance", path.display())
-        }
-    }
-}
-
-/// The technical detail of `error`, a failed move of lists to or from a file,
-/// which the error dialog hides behind "More details".
-// Full Release (app/errors): these texts move to the message catalog.
-fn transfer_error_detail(error: &TransferError) -> String {
-    match error {
-        TransferError::Storage(storage_error) => error_detail(storage_error),
-        TransferError::InsideDataDirectory { path } => format!(
-            "{}: an export cannot go into the data folder of Todify",
-            path.display()
-        ),
-        TransferError::NoLists { path } => {
-            format!("{}: the file holds no list", path.display())
-        }
-        TransferError::InconsistentLists { path } => format!(
-            "{}: the lists in the file contradict themselves",
-            path.display()
-        ),
-        TransferError::ListIdLimitReached => {
-            "There are not enough list IDs left for the imported lists.".to_owned()
-        }
-    }
-}
-
 /// The items of the context menu of the list `list_id`, in display order.
 /// Read-only mode changes no list, so only "Export" is left there.
 fn list_menu_items(
@@ -3295,61 +3248,6 @@ mod tests {
         let error = Error::DataFolderUnavailable(Arc::new(StorageError::DataDirectoryNotFound));
 
         assert!(!OpenError::new(error).details_expanded);
-    }
-
-    #[test]
-    fn io_error_detail_has_the_path_and_the_system_message() {
-        let error = StorageError::Io {
-            path: PathBuf::from("lists.json"),
-            source: io::Error::other("Permission denied"),
-        };
-
-        assert_eq!(error_detail(&error), "lists.json: Permission denied");
-    }
-
-    #[test]
-    fn deserialization_error_detail_has_the_path_and_the_parser_message() {
-        let source = serde_json::from_str::<serde_json::Value>("Invalid JSON").unwrap_err();
-        let expected = format!("lists.json: {source}");
-        let error = StorageError::Deserialization {
-            path: PathBuf::from("lists.json"),
-            source,
-        };
-
-        assert_eq!(error_detail(&error), expected);
-    }
-
-    #[test]
-    fn missing_data_directory_detail_says_so() {
-        assert_eq!(
-            error_detail(&StorageError::DataDirectoryNotFound),
-            "The system data folder could not be found."
-        );
-    }
-
-    #[test]
-    fn unsupported_version_detail_has_the_path_and_the_version() {
-        let error = StorageError::UnsupportedFormatVersion {
-            path: PathBuf::from("lists.json"),
-            version_found: 7,
-        };
-
-        assert_eq!(
-            error_detail(&error),
-            "lists.json: format version 7 is not supported"
-        );
-    }
-
-    #[test]
-    fn locked_storage_detail_has_the_path_and_says_it_is_locked() {
-        let error = StorageError::LockedByAnotherInstance {
-            path: PathBuf::from("todify.lock"),
-        };
-
-        assert_eq!(
-            error_detail(&error),
-            "todify.lock: locked by another instance"
-        );
     }
 
     /// An app in `mode` with one list that has one column with one card, and
@@ -5626,40 +5524,6 @@ mod tests {
         assert_eq!(task.units(), 0);
         assert!(app.context_menu.is_none());
         assert!(app.file_dialog.is_none());
-    }
-
-    #[test]
-    fn every_transfer_error_has_its_detail() {
-        let path = || PathBuf::from("export.json");
-        let cases = [
-            (
-                TransferError::Storage(StorageError::Io {
-                    path: path(),
-                    source: io::Error::other("Permission denied"),
-                }),
-                "export.json: Permission denied",
-            ),
-            (
-                TransferError::InsideDataDirectory { path: path() },
-                "export.json: an export cannot go into the data folder of Todify",
-            ),
-            (
-                TransferError::NoLists { path: path() },
-                "export.json: the file holds no list",
-            ),
-            (
-                TransferError::InconsistentLists { path: path() },
-                "export.json: the lists in the file contradict themselves",
-            ),
-            (
-                TransferError::ListIdLimitReached,
-                "There are not enough list IDs left for the imported lists.",
-            ),
-        ];
-
-        for (error, detail) in cases {
-            assert_eq!(transfer_error_detail(&error), detail);
-        }
     }
 
     /// Lists with `names`, read back from a file in a temporary directory,

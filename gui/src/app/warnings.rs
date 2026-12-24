@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use todify_core::errors::storage_error::StorageError;
 
-use super::error_detail;
+use super::errors::error_detail;
 
 /// A problem that does not stop the app; a toast tells about it.
 pub(super) enum Warning {

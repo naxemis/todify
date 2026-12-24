@@ -8,5 +8,15 @@
     "tagline": "Lists, columns and cards, saved on your computer.",
     "loading": "Loading lists…",
     "open_lists": "Open lists"
+  },
+  "error_details": {
+    "path_and_source": "{path}: {source}",
+    "data_directory_not_found": "The system data folder could not be found.",
+    "unsupported_format_version": "{path}: format version {version_found} is not supported",
+    "locked_by_another_instance": "{path}: locked by another instance",
+    "inside_data_directory": "{path}: an export cannot go into the data folder of Todify",
+    "no_lists": "{path}: the file holds no list",
+    "inconsistent_lists": "{path}: the lists in the file contradict themselves",
+    "list_id_limit_reached": "There are not enough list IDs left for the imported lists."
   }
 }

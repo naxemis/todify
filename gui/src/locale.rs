@@ -16,6 +16,7 @@ pub(crate) struct Catalog {
     pub(crate) app_name: String,
     pub(crate) window: Window,
     pub(crate) welcome: Welcome,
+    pub(crate) error_details: ErrorDetails,
 }
 
 /// The titles of the window that tell the save status.
@@ -35,6 +36,21 @@ pub(crate) struct Welcome {
     pub(crate) open_lists: String,
 }
 
+/// The technical details behind "More details" of an error dialog or a toast.
+/// They are templates for `fill`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ErrorDetails {
+    pub(crate) path_and_source: String,
+    pub(crate) data_directory_not_found: String,
+    pub(crate) unsupported_format_version: String,
+    pub(crate) locked_by_another_instance: String,
+    pub(crate) inside_data_directory: String,
+    pub(crate) no_lists: String,
+    pub(crate) inconsistent_lists: String,
+    pub(crate) list_id_limit_reached: String,
+}
+
 const ENGLISH: &str = include_str!("../locales/en.json");
 
 /// The catalog, parsed on the first call. A second language is a new file in
@@ -46,6 +62,40 @@ pub(crate) fn texts() -> &'static Catalog {
     });
 
     &CATALOG
+}
+
+/// `template` with each `{name}` replaced by the value that `values` pairs with
+/// `name`. The template is read once, so braces in a value stay as they are. An
+/// unknown name and a brace that is not closed stay in the text.
+pub(crate) fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut filled = String::with_capacity(template.len());
+    let mut rest = template;
+
+    while let Some(open) = rest.find('{') {
+        filled.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let placeholder = after.split_once('}').and_then(|(name, tail)| {
+            let (_, value) = values.iter().find(|(key, _)| *key == name)?;
+
+            Some((value, tail))
+        });
+
+        match placeholder {
+            Some((value, tail)) => {
+                filled.push_str(value);
+                rest = tail;
+            }
+            // Only the brace is taken, so a placeholder right after it is
+            // still found.
+            None => {
+                filled.push('{');
+                rest = after;
+            }
+        }
+    }
+
+    filled.push_str(rest);
+    filled
 }
 
 #[cfg(test)]
@@ -97,5 +147,45 @@ mod tests {
             .remove("tagline");
 
         assert!(serde_json::from_value::<Catalog>(catalog).is_err());
+    }
+
+    #[test]
+    fn fill_replaces_every_placeholder() {
+        let filled = fill("{a} and {b}, then {a}", &[("a", "one"), ("b", "two")]);
+
+        assert_eq!(filled, "one and two, then one");
+    }
+
+    #[test]
+    fn fill_does_not_search_an_inserted_value() {
+        let values = [("path", "{source}.json"), ("source", "denied")];
+
+        assert_eq!(fill("{path}: {source}", &values), "{source}.json: denied");
+    }
+
+    #[test]
+    fn fill_keeps_an_unknown_placeholder() {
+        let filled = fill("{unknown}: {a}", &[("a", "one")]);
+
+        assert_eq!(filled, "{unknown}: one");
+    }
+
+    #[test]
+    fn fill_keeps_a_brace_that_is_not_closed() {
+        assert_eq!(fill("{a} and {a", &[("a", "one")]), "one and {a");
+        assert_eq!(fill("{ and {a}", &[("a", "one")]), "{ and one");
+    }
+
+    #[test]
+    fn fill_keeps_a_text_without_placeholders() {
+        assert_eq!(fill("No fields }", &[("a", "one")]), "No fields }");
+        assert_eq!(fill("", &[]), "");
+    }
+
+    #[test]
+    fn fill_handles_text_outside_ascii() {
+        let filled = fill("Zażółć {name}…", &[("name", "gęślą jaźń")]);
+
+        assert_eq!(filled, "Zażółć gęślą jaźń…");
     }
 }
