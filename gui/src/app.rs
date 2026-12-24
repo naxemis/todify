@@ -1429,23 +1429,7 @@ impl App {
 
         if let Some(menu) = &self.context_menu {
             let items = match menu.target {
-                MenuTarget::List(list_id) => vec![
-                    (
-                        "Rename",
-                        context_menu::ItemKind::Normal,
-                        Message::RenameListRequested(list_id),
-                    ),
-                    (
-                        "Export",
-                        context_menu::ItemKind::Normal,
-                        Message::ExportListRequested(list_id),
-                    ),
-                    (
-                        "Delete",
-                        context_menu::ItemKind::Danger,
-                        Message::DeleteListRequested(list_id),
-                    ),
-                ],
+                MenuTarget::List(list_id) => list_menu_items(list_id, self.mode),
                 MenuTarget::Column { list_id, column_id } => vec![
                     (
                         "Rename",
@@ -2862,6 +2846,36 @@ fn transfer_error_detail(error: &TransferError) -> String {
         TransferError::ListIdLimitReached => {
             "There are not enough list IDs left for the imported lists.".to_owned()
         }
+    }
+}
+
+/// The items of the context menu of the list `list_id`, in display order.
+/// Read-only mode changes no list, so only "Export" is left there.
+fn list_menu_items(
+    list_id: u16,
+    mode: WorkingMode,
+) -> Vec<(&'static str, context_menu::ItemKind, Message)> {
+    let export = (
+        "Export",
+        context_menu::ItemKind::Normal,
+        Message::ExportListRequested(list_id),
+    );
+
+    match mode {
+        WorkingMode::Normal => vec![
+            (
+                "Rename",
+                context_menu::ItemKind::Normal,
+                Message::RenameListRequested(list_id),
+            ),
+            export,
+            (
+                "Delete",
+                context_menu::ItemKind::Danger,
+                Message::DeleteListRequested(list_id),
+            ),
+        ],
+        WorkingMode::ReadOnly => vec![export],
     }
 }
 
@@ -5288,6 +5302,169 @@ mod tests {
             assert!(app.autosave.number().is_none(), "{case}");
             assert!(!app.save_in_progress, "{case}");
         }
+    }
+
+    #[test]
+    fn read_only_opens_the_menu_of_a_list() {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::ReadOnly);
+
+        let _ = app.update(Message::ListMenuOpened(list_id));
+
+        assert!(matches!(
+            app.context_menu,
+            Some(ContextMenu {
+                target: MenuTarget::List(id),
+                ..
+            }) if id == list_id
+        ));
+    }
+
+    #[test]
+    fn read_only_opens_no_menu_of_a_column_or_a_card() {
+        let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::ReadOnly);
+        let messages = [
+            Message::ColumnMenuOpened(list_id, column_id),
+            Message::CardMenuOpened(list_id, column_id, card_id),
+        ];
+
+        for message in messages {
+            let case = format!("{message:?}");
+
+            let _ = app.update(message);
+
+            assert!(app.context_menu.is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn the_menu_of_a_list_can_rename_export_and_delete_it() {
+        let items = list_menu_items(3, WorkingMode::Normal);
+
+        assert!(matches!(
+            items.as_slice(),
+            [
+                (
+                    "Rename",
+                    context_menu::ItemKind::Normal,
+                    Message::RenameListRequested(3)
+                ),
+                (
+                    "Export",
+                    context_menu::ItemKind::Normal,
+                    Message::ExportListRequested(3)
+                ),
+                (
+                    "Delete",
+                    context_menu::ItemKind::Danger,
+                    Message::DeleteListRequested(3)
+                ),
+            ]
+        ));
+    }
+
+    #[test]
+    fn in_read_only_mode_the_menu_of_a_list_can_only_export_it() {
+        let items = list_menu_items(3, WorkingMode::ReadOnly);
+
+        assert!(matches!(
+            items.as_slice(),
+            [(
+                "Export",
+                context_menu::ItemKind::Normal,
+                Message::ExportListRequested(3)
+            )]
+        ));
+    }
+
+    #[test]
+    fn read_only_renames_and_deletes_nothing_from_the_menu_of_a_list() {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::ReadOnly);
+        let _ = app.update(Message::ListMenuOpened(list_id));
+        let messages = [
+            Message::RenameListRequested(list_id),
+            Message::DeleteListRequested(list_id),
+        ];
+
+        for message in messages {
+            let case = format!("{message:?}");
+
+            let task = app.update(message);
+
+            assert_eq!(task.units(), 0, "{case}");
+            assert!(app.list_form.is_none(), "{case}");
+            assert!(app.pending_action.is_none(), "{case}");
+            assert_eq!(name_of_list(&app, list_id), Some("List"), "{case}");
+        }
+    }
+
+    #[test]
+    fn read_only_exports_without_a_storage_and_changes_nothing() {
+        let cases = [
+            (Message::ExportListRequested(1), vec![(1, "B")]),
+            (Message::ExportAllRequested, vec![(0, "A"), (1, "B")]),
+        ];
+
+        for (message, exported) in cases {
+            let case = format!("{message:?}");
+            let mut app = app_with_two_lists();
+            app.mode = WorkingMode::ReadOnly;
+
+            let dialog = app.update(message);
+
+            assert_eq!(dialog.units(), 1, "{case}");
+            assert_eq!(lists_to_export(&app), Some(exported), "{case}");
+
+            let path = Some(PathBuf::from("export.json"));
+            let write = app.update(Message::ExportPathChosen(path));
+
+            assert_eq!(write.units(), 1, "{case}");
+            assert!(app.file_dialog.is_none(), "{case}");
+
+            let _ = app.update(Message::ListsExported(Ok(())));
+
+            assert!(app.local_storage.is_none(), "{case}");
+            assert!(app.current_error.is_none(), "{case}");
+            assert!(!app.dirty, "{case}");
+            assert!(app.autosave.number().is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn a_menu_opened_in_read_only_mode_gets_every_item_with_the_lock() {
+        let directory = TempDir::new().unwrap();
+        let (mut app, list_id) = refreshing_app();
+        let _ = app.update(Message::ListMenuOpened(list_id));
+        let result = Ok(LoadOutcome::Loaded(app.lists.clone().unwrap()));
+
+        let storage = storage_in(&directory);
+        let _ = app.update(Message::ListsRefreshed(result, Some(storage)));
+
+        assert!(matches!(
+            app.context_menu,
+            Some(ContextMenu {
+                target: MenuTarget::List(id),
+                ..
+            }) if id == list_id
+        ));
+        assert_eq!(list_menu_items(list_id, app.mode).len(), 3);
+    }
+
+    #[test]
+    fn exporting_a_list_that_a_refresh_removed_only_closes_the_menu() {
+        let (mut app, list_id) = refreshing_app();
+        let _ = app.update(Message::ListMenuOpened(list_id));
+        let mut newer = app.lists.clone().unwrap();
+        newer.remove(list_id);
+        let _ = app.update(Message::ListsRefreshed(
+            Ok(LoadOutcome::Loaded(newer)),
+            None,
+        ));
+
+        let task = app.update(Message::ExportListRequested(list_id));
+
+        assert_eq!(task.units(), 0);
+        assert!(app.context_menu.is_none());
+        assert!(app.file_dialog.is_none());
     }
 
     #[test]

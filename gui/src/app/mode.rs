@@ -29,7 +29,8 @@ impl WorkingMode {
 /// Whether `message` can do no harm in read-only mode. Every variant is listed,
 /// so a new one does not compile without a decision.
 // The messages of an export pass: it changes no list and writes none of the
-// lists files.
+// lists files. So does `ListMenuOpened`, because in read-only mode the menu of
+// a list holds only "Export"; the messages of its other items stay blocked.
 // `ThemeSelected` passes: read-only mode changes the theme of its window, and
 // the save of the preferences checks the mode. After the window takes over the
 // lock, that theme stays and is saved with the next choice.
@@ -37,8 +38,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
     match message {
         // They change the lists or open a way to change them;
         // `WorkAnywayRequested` replaces them with empty ones.
-        Message::ListMenuOpened(_)
-        | Message::ColumnMenuOpened(..)
+        Message::ColumnMenuOpened(..)
         | Message::CardMenuOpened(..)
         | Message::CreateListRequested
         | Message::CreateColumnRequested(_)
@@ -101,6 +101,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::SettingsClosed
         | Message::ThemeSelected(_)
         | Message::ListSelected(_)
+        | Message::ListMenuOpened(_)
         | Message::ExportListRequested(_)
         | Message::ExportAllRequested
         | Message::ExportPathChosen(_)
@@ -136,7 +137,6 @@ mod tests {
     /// Every message that read-only mode stops.
     fn blocked_messages() -> Vec<Message> {
         vec![
-            Message::ListMenuOpened(1),
             Message::ColumnMenuOpened(1, 1),
             Message::CardMenuOpened(1, 1, 1),
             Message::CreateListRequested,
@@ -206,6 +206,7 @@ mod tests {
             Message::RefreshRequested,
             Message::AutoRefreshDue,
             Message::ListsRefreshed(Ok(LoadOutcome::Missing), None),
+            Message::ListMenuOpened(1),
             Message::ExportListRequested(1),
             Message::ExportAllRequested,
             Message::ExportPathChosen(None),
