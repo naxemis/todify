@@ -22,6 +22,7 @@ import CardFormDialog from '../overlays/CardFormDialog.vue';
 import ColumnNameDialog from '../overlays/ColumnNameDialog.vue';
 import ConfirmDialog from '../overlays/ConfirmDialog.vue';
 import ErrorDialog from '../overlays/ErrorDialog.vue';
+import ImportConflictDialog from '../overlays/ImportConflictDialog.vue';
 import ListNameDialog from '../overlays/ListNameDialog.vue';
 import PropertiesDialog from '../overlays/PropertiesDialog.vue';
 import PropertyFormDialog from '../overlays/PropertyFormDialog.vue';
@@ -213,6 +214,21 @@ function unsavedChangesOverlay(props) {
     kind: 'dialog',
     component: UnsavedChangesDialog,
     props,
+    events: logEvents(['choose']),
+  });
+}
+
+/**
+ * Builds an ImportConflictDialog overlay.
+ *
+ * @param {string[]} names - names of the imported lists that already exist
+ * @returns {Readonly<SceneOverlay>}
+ */
+function importConflictOverlay(names) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: ImportConflictDialog,
+    props: { names },
     events: logEvents(['choose']),
   });
 }
@@ -531,15 +547,45 @@ const saveErrorNoDetail = errorOverlay({
   buttons: SAVE_ERROR_BUTTONS,
 });
 
+// Shared by the export and the import error: there is nothing to retry from the dialog.
+const DISMISS_BUTTONS = [{ id: 'dismiss', label: 'Dismiss', variant: 'secondary' }];
+
+const exportError = errorOverlay({
+  title: 'Could not export lists',
+  message: 'Nothing was exported. Check the folder and try again.',
+  detail: '/home/user/Documents/todify-lists.json: Permission denied (os error 13)',
+  buttons: DISMISS_BUTTONS,
+});
+
+const exportErrorExpanded = errorOverlay({ ...exportError.props, detailExpanded: true });
+
+const importError = errorOverlay({
+  title: 'Could not import lists',
+  message: 'Nothing was imported, and your lists have not changed.',
+  detail: '/home/user/Downloads/todify-lists.json: expected value at line 1 column 1',
+  buttons: DISMISS_BUTTONS,
+});
+
+const importErrorExpanded = errorOverlay({ ...importError.props, detailExpanded: true });
+
 // Placed as if the first list row of the sidebar was right-clicked.
+const LIST_MENU_POSITION = { x: 96, y: 64 };
+
 const listMenu = menuOverlay(
   {
     items: [
       { id: 'rename', label: 'Rename' },
+      { id: 'export', label: 'Export' },
       { id: 'delete', label: 'Delete', danger: true },
     ],
   },
-  { x: 96, y: 64 },
+  LIST_MENU_POSITION,
+);
+
+// Read-only mode allows no change, so only the export is left.
+const readOnlyListMenu = menuOverlay(
+  { items: [{ id: 'export', label: 'Export' }] },
+  LIST_MENU_POSITION,
 );
 
 // Placed as if the name of the first board column was right-clicked. The name
@@ -670,6 +716,8 @@ function homeScene(id, label, lists, { readOnly = false, overlay } = {}) {
     events: logEvents([
       'select',
       'create',
+      'import',
+      'export-all',
       'menu',
       'home',
       'settings',
@@ -769,6 +817,23 @@ const records = [
   homeScene('home-create', 'Home · new list', typicalLists, { overlay: createList() }),
   homeScene('home-empty-create', 'Home · no lists, new list', noLists, {
     overlay: createList(),
+  }),
+  homeScene('home-import-conflict', 'Home · import conflict', typicalLists, {
+    overlay: importConflictOverlay([typicalLists[0].name]),
+  }),
+  homeScene('home-import-conflict-many', 'Home · import conflict, many', typicalLists, {
+    overlay: importConflictOverlay(typicalLists.slice(0, 3).map((list) => list.name)),
+  }),
+  homeScene('home-import-conflict-long-name', 'Home · import conflict, long name', longNames, {
+    overlay: importConflictOverlay([longNames[0].name]),
+  }),
+  homeScene('home-export-error', 'Home · export error', typicalLists, { overlay: exportError }),
+  homeScene('home-export-error-details', 'Home · export error, details', typicalLists, {
+    overlay: exportErrorExpanded,
+  }),
+  homeScene('home-import-error', 'Home · import error', typicalLists, { overlay: importError }),
+  homeScene('home-import-error-details', 'Home · import error, details', typicalLists, {
+    overlay: importErrorExpanded,
   }),
   listScene('list-selected', 'List · selected', typicalLists),
   listScene('list-unselected', 'List · unselected', typicalLists, { selectedId: null }),
@@ -880,6 +945,10 @@ const records = [
     },
   ),
   listScene('list-context-menu', 'List · context menu', typicalLists, { overlay: listMenu }),
+  listScene('list-context-menu-read-only', 'List · context menu, read-only', typicalLists, {
+    readOnly: true,
+    overlay: readOnlyListMenu,
+  }),
   listScene('list-column-menu', 'List · column menu', typicalLists, { overlay: columnMenu }),
   listScene('list-card-menu', 'List · card menu', typicalLists, { overlay: cardMenu }),
   listScene('list-create-column', 'List · new column', typicalLists, {
