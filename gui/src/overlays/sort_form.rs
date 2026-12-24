@@ -9,6 +9,7 @@ use iced::{Element, Length};
 use todify_core::models::property::Property;
 
 use crate::app::{Message, SortForm};
+use crate::locale::texts;
 use crate::overlays::dialog;
 use crate::style::{self, Palette};
 use crate::widgets::button::Variant;
@@ -38,7 +39,14 @@ pub(crate) fn view<'a>(
         Length::Fill,
     );
 
-    let mut fields = column![labeled(palette, "Property", property)].spacing(style::DIALOG_GAP);
+    let catalog = texts();
+    let actions = &catalog.actions;
+    let mut fields = column![labeled(
+        palette,
+        &catalog.sort_form.property_label,
+        property
+    )]
+    .spacing(style::DIALOG_GAP);
 
     if form.property_id.is_some() {
         let direction = dropdown::view(
@@ -49,16 +57,28 @@ pub(crate) fn view<'a>(
             Length::Fill,
         );
 
-        fields = fields.push(labeled(palette, "Direction", direction));
+        fields = fields.push(labeled(
+            palette,
+            &catalog.sort_form.direction_label,
+            direction,
+        ));
     }
 
     let frame = dialog::view(
         palette,
-        "Sort cards",
+        &catalog.sort_form.title,
         fields.into(),
         [
-            ("Cancel", Variant::Secondary, Message::SortFormCancelled),
-            ("Apply", Variant::Primary, Message::SortFormSubmitted),
+            (
+                actions.cancel.as_str(),
+                Variant::Secondary,
+                Message::SortFormCancelled,
+            ),
+            (
+                actions.apply.as_str(),
+                Variant::Primary,
+                Message::SortFormSubmitted,
+            ),
         ],
     );
 

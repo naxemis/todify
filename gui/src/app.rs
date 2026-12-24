@@ -2,6 +2,7 @@
 // AGPL 3.0
 
 mod autosave;
+mod errors;
 mod mode;
 mod transfer;
 mod warnings;
@@ -30,6 +31,7 @@ use todify_core::models::list::List;
 use todify_core::models::property::{OptionDraft, Property, PropertyKind};
 use todify_core::models::property_value::{Priority, PropertyValue};
 
+use crate::locale::{Notice, fill, texts};
 use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, import_conflict, list_name, properties,
     property_form, sort_form, toast, unsaved_changes,
@@ -39,6 +41,7 @@ use crate::screens::{home, list, settings, welcome};
 use crate::style::{self, ThemeId};
 use crate::widgets::button::Variant;
 use autosave::AutosaveTimer;
+use errors::{error_detail, transfer_error_detail};
 use mode::WorkingMode;
 use warnings::{Warning, WarningQueue};
 
@@ -1318,14 +1321,14 @@ impl App {
     /// changes: they are saved right after it.
     pub fn title(&self) -> String {
         let title = if self.save_in_progress {
-            "Todify | Saving..."
+            &texts().window.saving
         } else if self.dirty {
-            "Todify | Unsaved"
+            &texts().window.unsaved
         } else {
-            "Todify"
+            &texts().app_name
         };
 
-        title.to_owned()
+        title.clone()
     }
 
     /// The timer of the visible toast, unless its detail is expanded, the
@@ -1466,17 +1469,19 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill);
 
+        let actions = &texts().actions;
+
         if let Some(menu) = &self.context_menu {
             let items = match menu.target {
                 MenuTarget::List(list_id) => list_menu_items(list_id, self.mode),
                 MenuTarget::Column { list_id, column_id } => vec![
                     (
-                        "Rename",
+                        actions.rename.as_str(),
                         context_menu::ItemKind::Normal,
                         Message::RenameColumnRequested(list_id, column_id),
                     ),
                     (
-                        "Delete",
+                        actions.delete.as_str(),
                         context_menu::ItemKind::Danger,
                         Message::DeleteColumnRequested(list_id, column_id),
                     ),
@@ -1487,12 +1492,12 @@ impl App {
                     card_id,
                 } => vec![
                     (
-                        "Edit",
+                        actions.edit.as_str(),
                         context_menu::ItemKind::Normal,
                         Message::EditCardRequested(list_id, column_id, card_id),
                     ),
                     (
-                        "Delete",
+                        actions.delete.as_str(),
                         context_menu::ItemKind::Danger,
                         Message::DeleteCardRequested(list_id, column_id, card_id),
                     ),
@@ -1558,7 +1563,7 @@ impl App {
                 palette,
                 title,
                 message,
-                "Delete",
+                &actions.delete,
                 true,
                 Message::PendingActionConfirmed,
                 Message::PendingActionCancelled,
@@ -1600,6 +1605,8 @@ impl App {
     /// `None` without an error.
     fn error_layer(&self) -> Option<Element<'_, Message>> {
         let palette = self.preferences.theme.palette();
+        let errors = &texts().errors;
+        let actions = &texts().actions;
 
         let open_error = self.current_error.as_ref()?;
         let expanded = open_error.details_expanded;
@@ -1607,8 +1614,8 @@ impl App {
         match &open_error.error {
             Error::DataFolderUnavailable(storage_error) => Some(error::view(
                 palette,
-                "Could not open the data folder",
-                "Todify cannot open or create the folder for its files. Retry, or quit.",
+                &errors.data_folder_unavailable.title,
+                &errors.data_folder_unavailable.message,
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
@@ -1616,13 +1623,16 @@ impl App {
             )),
             Error::LockedByAnotherInstance(storage_error) => {
                 let [quit, retry] = startup_error_buttons();
-                let read_only = ("Read-only", Variant::Secondary, Message::ReadOnlyRequested);
+                let read_only = (
+                    actions.read_only.as_str(),
+                    Variant::Secondary,
+                    Message::ReadOnlyRequested,
+                );
 
                 Some(error::view(
                     palette,
-                    "Todify is already running",
-                    "Another Todify window is using your lists. Close it and retry, open the \
-                     lists read-only, or quit.",
+                    &errors.locked_by_another_instance.title,
+                    &errors.locked_by_another_instance.message,
                     Some(error_detail(storage_error)),
                     expanded,
                     Message::ErrorDetailsToggled,
@@ -1631,15 +1641,22 @@ impl App {
             }
             Error::ListsSaveFailed(storage_error) => Some(error::view(
                 palette,
-                "Could not save lists",
-                "Your changes are still here. Retry now, or dismiss and keep working; \
-                 the next save will try again.",
+                &errors.lists_save_failed.title,
+                &errors.lists_save_failed.message,
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
                 [
-                    ("Dismiss", Variant::Secondary, Message::ErrorDismissed),
-                    ("Retry", Variant::Primary, Message::ErrorRetryRequested),
+                    (
+                        actions.dismiss.as_str(),
+                        Variant::Secondary,
+                        Message::ErrorDismissed,
+                    ),
+                    (
+                        actions.retry.as_str(),
+                        Variant::Primary,
+                        Message::ErrorRetryRequested,
+                    ),
                 ],
             )),
             // Not in read-only mode: empty lists there could only be looked at.
@@ -1647,14 +1664,16 @@ impl App {
                 if self.mode == WorkingMode::Normal && can_work_anyway(storage_error) =>
             {
                 let [quit, retry] = startup_error_buttons();
-                let work_anyway = ("Work anyway", Variant::Danger, Message::WorkAnywayRequested);
+                let work_anyway = (
+                    actions.work_anyway.as_str(),
+                    Variant::Danger,
+                    Message::WorkAnywayRequested,
+                );
 
                 Some(error::view(
                     palette,
-                    "Could not load lists",
-                    "The lists file is damaged or has an unsupported format. Retry, quit and \
-                     leave the file unchanged, or work anyway with empty lists. The next save \
-                     will keep a copy of the file and overwrite it.",
+                    &errors.lists_load_failed.title,
+                    &errors.lists_load_failed.message_with_work_anyway,
                     Some(error_detail(storage_error)),
                     expanded,
                     Message::ErrorDetailsToggled,
@@ -1663,9 +1682,8 @@ impl App {
             }
             Error::ListsLoadFailed(storage_error) => Some(error::view(
                 palette,
-                "Could not load lists",
-                "The lists file is damaged or cannot be read. Retry, or quit and leave the \
-                 file unchanged.",
+                &errors.lists_load_failed.title,
+                &errors.lists_load_failed.message,
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
@@ -1673,21 +1691,29 @@ impl App {
             )),
             Error::ListsExportFailed(transfer_error) => Some(error::view(
                 palette,
-                "Could not export lists",
-                "Nothing was exported. Check the folder and try again.",
+                &errors.lists_export_failed.title,
+                &errors.lists_export_failed.message,
                 Some(transfer_error_detail(transfer_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
-                [("Dismiss", Variant::Secondary, Message::ErrorDismissed)],
+                [(
+                    actions.dismiss.as_str(),
+                    Variant::Secondary,
+                    Message::ErrorDismissed,
+                )],
             )),
             Error::ListsImportFailed(transfer_error) => Some(error::view(
                 palette,
-                "Could not import lists",
-                "Nothing was imported, and your lists have not changed.",
+                &errors.lists_import_failed.title,
+                &errors.lists_import_failed.message,
                 Some(transfer_error_detail(transfer_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
-                [("Dismiss", Variant::Secondary, Message::ErrorDismissed)],
+                [(
+                    actions.dismiss.as_str(),
+                    Variant::Secondary,
+                    Message::ErrorDismissed,
+                )],
             )),
         }
     }
@@ -2924,9 +2950,15 @@ fn shortcut_message(event: Event, _status: event::Status, _window: window::Id) -
 
 /// The buttons of the dialogs for the errors that stop the start.
 fn startup_error_buttons() -> [(&'static str, Variant, Message); 2] {
+    let actions = &texts().actions;
+
     [
-        ("Quit", Variant::Secondary, Message::QuitRequested),
-        ("Retry", Variant::Primary, Message::ErrorRetryRequested),
+        (&actions.quit, Variant::Secondary, Message::QuitRequested),
+        (
+            &actions.retry,
+            Variant::Primary,
+            Message::ErrorRetryRequested,
+        ),
     ]
 }
 
@@ -2958,63 +2990,15 @@ fn storage_open_error(error: StorageError) -> Error {
     }
 }
 
-/// The technical detail of `error`, which the error dialog and the toast hide
-/// behind "More details".
-// Full Release (app/errors): these texts move to the message catalog.
-fn error_detail(error: &StorageError) -> String {
-    match error {
-        StorageError::Io { path, source } => format!("{}: {source}", path.display()),
-        StorageError::Serialization { source } => source.to_string(),
-        StorageError::Deserialization { path, source } => {
-            format!("{}: {source}", path.display())
-        }
-        StorageError::DataDirectoryNotFound => {
-            "The system data folder could not be found.".to_owned()
-        }
-        StorageError::UnsupportedFormatVersion {
-            path,
-            version_found,
-        } => format!(
-            "{}: format version {version_found} is not supported",
-            path.display()
-        ),
-        StorageError::LockedByAnotherInstance { path } => {
-            format!("{}: locked by another instance", path.display())
-        }
-    }
-}
-
-/// The technical detail of `error`, a failed move of lists to or from a file,
-/// which the error dialog hides behind "More details".
-// Full Release (app/errors): these texts move to the message catalog.
-fn transfer_error_detail(error: &TransferError) -> String {
-    match error {
-        TransferError::Storage(storage_error) => error_detail(storage_error),
-        TransferError::InsideDataDirectory { path } => format!(
-            "{}: an export cannot go into the data folder of Todify",
-            path.display()
-        ),
-        TransferError::NoLists { path } => {
-            format!("{}: the file holds no list", path.display())
-        }
-        TransferError::InconsistentLists { path } => format!(
-            "{}: the lists in the file contradict themselves",
-            path.display()
-        ),
-        TransferError::ListIdLimitReached => {
-            "There are not enough list IDs left for the imported lists.".to_owned()
-        }
-    }
-}
-
 /// The items of the context menu of the list `list_id`, in display order.
 /// Read-only mode changes no list, so only "Export" is left there.
 fn list_menu_items(
     list_id: u16,
     mode: WorkingMode,
 ) -> Vec<(&'static str, context_menu::ItemKind, Message)> {
+    let actions = &texts().actions;
     let export = (
-        "Export",
+        actions.export.as_str(),
         context_menu::ItemKind::Normal,
         Message::ExportListRequested(list_id),
     );
@@ -3022,13 +3006,13 @@ fn list_menu_items(
     match mode {
         WorkingMode::Normal => vec![
             (
-                "Rename",
+                actions.rename.as_str(),
                 context_menu::ItemKind::Normal,
                 Message::RenameListRequested(list_id),
             ),
             export,
             (
-                "Delete",
+                actions.delete.as_str(),
                 context_menu::ItemKind::Danger,
                 Message::DeleteListRequested(list_id),
             ),
@@ -3044,28 +3028,20 @@ fn confirmation_text(
     lists: &ListManager,
     action: &PendingAction,
 ) -> Option<(&'static str, String)> {
+    let confirm = &texts().confirm;
+    // The question about one thing, which its message names.
+    let about = |notice: &'static Notice, name: &str| -> (&'static str, String) {
+        (&notice.title, fill(&notice.message, &[("name", name)]))
+    };
+
     match *action {
-        PendingAction::DeleteList(list_id) => lists.get_by_id(list_id).map(|list| {
-            (
-                "Delete list?",
-                format!(
-                    "“{}” and all its cards will be deleted. This cannot be undone.",
-                    list.get_name()
-                ),
-            )
-        }),
+        PendingAction::DeleteList(list_id) => lists
+            .get_by_id(list_id)
+            .map(|list| about(&confirm.delete_list, list.get_name())),
         PendingAction::DeleteColumn { list_id, column_id } => lists
             .get_by_id(list_id)
             .and_then(|list| list.get_column_by_id(column_id))
-            .map(|column| {
-                (
-                    "Delete column?",
-                    format!(
-                        "“{}” and all its cards will be deleted. This cannot be undone.",
-                        column.get_name()
-                    ),
-                )
-            }),
+            .map(|column| about(&confirm.delete_column, column.get_name())),
         PendingAction::DeleteCard {
             list_id,
             column_id,
@@ -3073,42 +3049,18 @@ fn confirmation_text(
         } => lists
             .get_by_id(list_id)
             .and_then(|list| list.get_card_by_id(column_id, card_id))
-            .map(|card| {
-                (
-                    "Delete card?",
-                    format!(
-                        "“{}” will be deleted. This cannot be undone.",
-                        card.get_name()
-                    ),
-                )
-            }),
+            .map(|card| about(&confirm.delete_card, card.get_name())),
         PendingAction::DeleteProperty {
             list_id,
             property_id,
         } => lists
             .get_by_id(list_id)
             .and_then(|list| list.get_property_by_id(property_id))
-            .map(|property| {
-                (
-                    "Delete property?",
-                    format!(
-                        "“{}” and its values on all cards will be deleted. This cannot be undone.",
-                        property.get_name()
-                    ),
-                )
-            }),
+            .map(|property| about(&confirm.delete_property, property.get_name())),
         PendingAction::DeletePropertyOptions { card_count } => {
-            let message = if card_count == 1 {
-                "1 card uses the deleted options and will lose its value. This cannot be undone."
-                    .to_owned()
-            } else {
-                format!(
-                    "{card_count} cards use the deleted options and will lose their value. This \
-                     cannot be undone."
-                )
-            };
+            let question = &confirm.delete_options;
 
-            Some(("Delete options?", message))
+            Some((&question.title, question.message.with_count(card_count)))
         }
     }
 }
@@ -3294,61 +3246,6 @@ mod tests {
         let error = Error::DataFolderUnavailable(Arc::new(StorageError::DataDirectoryNotFound));
 
         assert!(!OpenError::new(error).details_expanded);
-    }
-
-    #[test]
-    fn io_error_detail_has_the_path_and_the_system_message() {
-        let error = StorageError::Io {
-            path: PathBuf::from("lists.json"),
-            source: io::Error::other("Permission denied"),
-        };
-
-        assert_eq!(error_detail(&error), "lists.json: Permission denied");
-    }
-
-    #[test]
-    fn deserialization_error_detail_has_the_path_and_the_parser_message() {
-        let source = serde_json::from_str::<serde_json::Value>("Invalid JSON").unwrap_err();
-        let expected = format!("lists.json: {source}");
-        let error = StorageError::Deserialization {
-            path: PathBuf::from("lists.json"),
-            source,
-        };
-
-        assert_eq!(error_detail(&error), expected);
-    }
-
-    #[test]
-    fn missing_data_directory_detail_says_so() {
-        assert_eq!(
-            error_detail(&StorageError::DataDirectoryNotFound),
-            "The system data folder could not be found."
-        );
-    }
-
-    #[test]
-    fn unsupported_version_detail_has_the_path_and_the_version() {
-        let error = StorageError::UnsupportedFormatVersion {
-            path: PathBuf::from("lists.json"),
-            version_found: 7,
-        };
-
-        assert_eq!(
-            error_detail(&error),
-            "lists.json: format version 7 is not supported"
-        );
-    }
-
-    #[test]
-    fn locked_storage_detail_has_the_path_and_says_it_is_locked() {
-        let error = StorageError::LockedByAnotherInstance {
-            path: PathBuf::from("todify.lock"),
-        };
-
-        assert_eq!(
-            error_detail(&error),
-            "todify.lock: locked by another instance"
-        );
     }
 
     /// An app in `mode` with one list that has one column with one card, and
@@ -3988,6 +3885,54 @@ mod tests {
             Some(&PropertyValue::Choice(1))
         );
         assert!(!app.dirty);
+    }
+
+    #[test]
+    fn the_question_about_a_deletion_names_what_is_deleted() {
+        let mut lists = ListManager::new();
+        let list_id = lists.add("Home").unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let column_id = list.add_column("Done").unwrap();
+        let card_id = list.add_card(column_id, "Paint").unwrap();
+        let property_id = list
+            .add_property("Estimate", PropertyKind::Number, &[])
+            .unwrap();
+        let cases = [
+            (
+                PendingAction::DeleteList(list_id),
+                "Delete list?",
+                "“Home” and all its cards will be deleted. This cannot be undone.",
+            ),
+            (
+                PendingAction::DeleteColumn { list_id, column_id },
+                "Delete column?",
+                "“Done” and all its cards will be deleted. This cannot be undone.",
+            ),
+            (
+                PendingAction::DeleteCard {
+                    list_id,
+                    column_id,
+                    card_id,
+                },
+                "Delete card?",
+                "“Paint” will be deleted. This cannot be undone.",
+            ),
+            (
+                PendingAction::DeleteProperty {
+                    list_id,
+                    property_id,
+                },
+                "Delete property?",
+                "“Estimate” and its values on all cards will be deleted. This cannot be undone.",
+            ),
+        ];
+
+        for (action, title, message) in cases {
+            assert_eq!(
+                confirmation_text(&lists, &action),
+                Some((title, message.to_owned()))
+            );
+        }
     }
 
     #[test]
@@ -5625,40 +5570,6 @@ mod tests {
         assert_eq!(task.units(), 0);
         assert!(app.context_menu.is_none());
         assert!(app.file_dialog.is_none());
-    }
-
-    #[test]
-    fn every_transfer_error_has_its_detail() {
-        let path = || PathBuf::from("export.json");
-        let cases = [
-            (
-                TransferError::Storage(StorageError::Io {
-                    path: path(),
-                    source: io::Error::other("Permission denied"),
-                }),
-                "export.json: Permission denied",
-            ),
-            (
-                TransferError::InsideDataDirectory { path: path() },
-                "export.json: an export cannot go into the data folder of Todify",
-            ),
-            (
-                TransferError::NoLists { path: path() },
-                "export.json: the file holds no list",
-            ),
-            (
-                TransferError::InconsistentLists { path: path() },
-                "export.json: the lists in the file contradict themselves",
-            ),
-            (
-                TransferError::ListIdLimitReached,
-                "There are not enough list IDs left for the imported lists.",
-            ),
-        ];
-
-        for (error, detail) in cases {
-            assert_eq!(transfer_error_detail(&error), detail);
-        }
     }
 
     /// Lists with `names`, read back from a file in a temporary directory,

@@ -7,6 +7,7 @@
 use iced::widget::text;
 use iced::{Element, Length};
 
+use crate::locale::texts;
 use crate::overlays::dialog;
 use crate::style::{self, Palette};
 use crate::widgets::button::Variant;
@@ -25,33 +26,27 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     on_discard: Message,
     on_save: Message,
 ) -> Element<'a, Message> {
-    let (title, message, save_label) = if save_failed {
-        (
-            "Could not save lists",
-            "Your changes are still here. Retry, or quit without saving them.",
-            "Retry",
-        )
+    let catalog = texts();
+    let actions = &catalog.actions;
+    let (notice, save_label) = if save_failed {
+        (&catalog.unsaved_changes.save_failed, &actions.retry)
     } else {
-        (
-            "Unsaved changes",
-            "Your changes are not saved. If you quit now, they will be lost.",
-            "Save and close",
-        )
+        (&catalog.unsaved_changes.not_saved, &actions.save_and_close)
     };
 
-    let message = text(message)
+    let message = text(&notice.message)
         .size(style::FONT_SIZE_BODY)
         .wrapping(text::Wrapping::WordOrGlyph)
         .width(Length::Fill);
 
     let frame = dialog::view(
         palette,
-        title,
+        &notice.title,
         message.into(),
         [
-            ("Cancel", Variant::Secondary, on_cancel),
-            ("Quit", Variant::Danger, on_discard),
-            (save_label, Variant::Primary, on_save),
+            (actions.cancel.as_str(), Variant::Secondary, on_cancel),
+            (actions.quit.as_str(), Variant::Danger, on_discard),
+            (save_label.as_str(), Variant::Primary, on_save),
         ],
     );
 

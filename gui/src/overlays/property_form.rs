@@ -9,6 +9,7 @@ use iced::{Element, Length, alignment, widget};
 use todify_core::models::property::{OptionDraft, PropertyKind};
 
 use crate::app::{Message, PropertyForm, PropertyFormMode};
+use crate::locale::texts;
 use crate::overlays::dialog;
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
@@ -26,9 +27,11 @@ pub(crate) fn option_name_id(index: usize) -> widget::Id {
 /// The dialog for `form` on its backdrop. It checks nothing: what core rejects
 /// comes back in `form.error`.
 pub(crate) fn view<'a>(palette: Palette, form: &'a PropertyForm) -> Element<'a, Message> {
+    let catalog = texts();
+    let actions = &catalog.actions;
     let (title, submit_label) = match form.mode {
-        PropertyFormMode::Create => ("New property", "Create"),
-        PropertyFormMode::Edit(_) => ("Edit property", "Save"),
+        PropertyFormMode::Create => (&catalog.property_form.create_title, &actions.create),
+        PropertyFormMode::Edit(_) => (&catalog.property_form.edit_title, &actions.save),
     };
 
     let mut fields = column![name_field(palette, &form.name), type_field(palette, form)]
@@ -53,7 +56,7 @@ pub(crate) fn view<'a>(palette: Palette, form: &'a PropertyForm) -> Element<'a, 
         fields = fields.push(button::view(
             palette,
             Variant::Secondary,
-            "Add option",
+            &catalog.property_form.add_option,
             true,
             Message::PropertyOptionAdded,
         ));
@@ -64,9 +67,13 @@ pub(crate) fn view<'a>(palette: Palette, form: &'a PropertyForm) -> Element<'a, 
         title,
         fields.into(),
         [
-            ("Cancel", Variant::Secondary, Message::PropertyFormCancelled),
             (
-                submit_label,
+                actions.cancel.as_str(),
+                Variant::Secondary,
+                Message::PropertyFormCancelled,
+            ),
+            (
+                submit_label.as_str(),
                 Variant::Primary,
                 Message::PropertyFormSubmitted,
             ),
@@ -95,7 +102,7 @@ fn field<'a>(palette: Palette, placeholder: &str, value: &str) -> TextInput<'a, 
 
 /// The name of the property.
 fn name_field<'a>(palette: Palette, name: &str) -> Element<'a, Message> {
-    field(palette, "Property name", name)
+    field(palette, &texts().property_form.name_placeholder, name)
         .id(PROPERTY_NAME_ID)
         .on_input(Message::PropertyNameChanged)
         .into()
@@ -104,9 +111,13 @@ fn name_field<'a>(palette: Palette, name: &str) -> Element<'a, Message> {
 /// The name of one option, "↑", "↓" and "×". The buttons stay enabled at the
 /// ends; the app ignores a move past them.
 fn option_row<'a>(palette: Palette, index: usize, option: &OptionDraft) -> Element<'a, Message> {
-    let name = field(palette, "Option name", &option.name)
-        .id(option_name_id(index))
-        .on_input(move |name| Message::PropertyOptionNameChanged(index, name));
+    let name = field(
+        palette,
+        &texts().property_form.option_placeholder,
+        &option.name,
+    )
+    .id(option_name_id(index))
+    .on_input(move |name| Message::PropertyOptionNameChanged(index, name));
 
     let action = |label: &'static str, message: Message| {
         button::view(palette, Variant::Secondary, label, false, message)
@@ -126,7 +137,7 @@ fn option_row<'a>(palette: Palette, index: usize, option: &OptionDraft) -> Eleme
 /// The type under its label: a dropdown while creating, plain text while
 /// editing, because the type of a property never changes.
 fn type_field<'a>(palette: Palette, form: &'a PropertyForm) -> Element<'a, Message> {
-    let label = text("Type")
+    let label = text(&texts().property_form.type_label)
         .size(style::FONT_SIZE_CAPTION)
         .font(style::FONT_SEMIBOLD)
         .style(move |_theme| style::text::secondary(palette));

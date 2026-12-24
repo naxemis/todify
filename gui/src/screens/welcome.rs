@@ -10,6 +10,7 @@ use iced::widget::{column, container, text};
 use iced::{Element, Length, alignment};
 
 use crate::app::Message;
+use crate::locale::texts;
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
 
@@ -18,18 +19,18 @@ use crate::widgets::button::{self, Variant};
 /// height, so the title and the tagline do not move between the two.
 pub(crate) fn view<'a>(palette: Palette, loading: bool) -> Element<'a, Message> {
     // Each text is centered too: a wrapped line would stick to the left.
-    let title = text("Todify")
+    let title = text(&texts().app_name)
         .size(style::FONT_SIZE_SCREEN_TITLE)
         .font(style::FONT_SEMIBOLD)
         .align_x(alignment::Horizontal::Center);
 
-    let tagline = text("Lists, columns and cards, saved on your computer.")
+    let tagline = text(&texts().welcome.tagline)
         .size(style::FONT_SIZE_BODY)
         .align_x(alignment::Horizontal::Center)
         .style(move |_theme| style::text::secondary(palette));
 
     let action_content: Element<'a, Message> = if loading {
-        text("Loading lists…")
+        text(&texts().welcome.loading)
             .size(style::FONT_SIZE_CAPTION)
             .align_x(alignment::Horizontal::Center)
             .style(move |_theme| style::text::secondary(palette))
@@ -38,7 +39,7 @@ pub(crate) fn view<'a>(palette: Palette, loading: bool) -> Element<'a, Message> 
         button::view(
             palette,
             Variant::Primary,
-            "Open lists",
+            &texts().welcome.open_lists,
             false,
             Message::HomeOpened,
         )

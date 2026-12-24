@@ -8,6 +8,7 @@ use iced::{Element, Length, alignment};
 use todify_core::managers::list_manager::ListManager;
 
 use crate::app::Message;
+use crate::locale::texts;
 use crate::screens::{read_only_label, sidebar_layout};
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
@@ -25,7 +26,7 @@ pub(crate) fn view<'a>(
 ) -> Element<'a, Message> {
     let has_lists = !lists.get_all().is_empty();
 
-    let title = text("Lists")
+    let title = text(&texts().home.title)
         .size(style::FONT_SIZE_SCREEN_TITLE)
         .font(style::FONT_SEMIBOLD)
         .width(Length::Fill);
@@ -42,7 +43,7 @@ pub(crate) fn view<'a>(
         let export_all = button::view(
             palette,
             Variant::Secondary,
-            "Export all",
+            &texts().home.export_all,
             false,
             Message::ExportAllRequested,
         );
@@ -53,7 +54,7 @@ pub(crate) fn view<'a>(
         let new_list = button::view(
             palette,
             Variant::Primary,
-            "New list",
+            &texts().home.new_list,
             false,
             Message::CreateListRequested,
         );
@@ -81,12 +82,12 @@ pub(crate) fn view<'a>(
 /// Tells the user to pick a list, with a summary of all lists, and that a right
 /// click on a list opens its options.
 fn hint<'a>(palette: Palette, lists: &ListManager) -> Element<'a, Message> {
-    let hint = text("Select a list in the sidebar to start working").size(style::FONT_SIZE_BODY);
+    let hint = text(&texts().home.hint).size(style::FONT_SIZE_BODY);
 
     column![
         hint,
         caption(palette, summary(lists)),
-        caption(palette, "Right-click a list for options"),
+        caption(palette, &texts().home.options_hint),
     ]
     .spacing(style::EMPTY_STATE_GAP)
     .align_x(alignment::Horizontal::Center)
@@ -96,7 +97,7 @@ fn hint<'a>(palette: Palette, lists: &ListManager) -> Element<'a, Message> {
 /// "No lists yet" and, without `read_only`, a button that creates the first
 /// list with "Import" under it.
 fn empty_state<'a>(palette: Palette, read_only: bool) -> Element<'a, Message> {
-    let mut content = column![caption(palette, "No lists yet")]
+    let mut content = column![caption(palette, &texts().home.empty)]
         .spacing(style::EMPTY_STATE_GAP)
         .align_x(alignment::Horizontal::Center);
 
@@ -104,7 +105,7 @@ fn empty_state<'a>(palette: Palette, read_only: bool) -> Element<'a, Message> {
         let create_first = button::view(
             palette,
             Variant::Primary,
-            "Create your first list",
+            &texts().home.create_first_list,
             false,
             Message::CreateListRequested,
         );
@@ -119,7 +120,7 @@ fn import_button<'a>(palette: Palette) -> Element<'a, Message> {
     button::view(
         palette,
         Variant::Secondary,
-        "Import",
+        &texts().home.import,
         false,
         Message::ImportRequested,
     )
@@ -145,17 +146,37 @@ fn summary(lists: &ListManager) -> String {
         .map(|column| column.get_all_cards().len())
         .sum();
 
+    let words = &texts().home.summary;
+
     [
-        count(all_lists.len(), "list", "lists"),
-        count(columns.len(), "column", "columns"),
-        count(cards, "card", "cards"),
+        words.lists.with_count(all_lists.len()),
+        words.columns.with_count(columns.len()),
+        words.cards.with_count(cards),
     ]
-    .join(" · ")
+    .join(&words.separator)
 }
 
-/// The singular for 1, the plural otherwise (0 is plural).
-fn count(number: usize, singular: &str, plural: &str) -> String {
-    let noun = if number == 1 { singular } else { plural };
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    format!("{number} {noun}")
+    /// Adds a list with one column that holds one card.
+    fn add_list_with_a_card(lists: &mut ListManager, name: &str) {
+        let list_id = lists.add(name).unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let column_id = list.add_column("Column").unwrap();
+        list.add_card(column_id, "Card").unwrap();
+    }
+
+    #[test]
+    fn the_summary_counts_lists_columns_and_cards() {
+        let mut lists = ListManager::new();
+        assert_eq!(summary(&lists), "0 lists · 0 columns · 0 cards");
+
+        add_list_with_a_card(&mut lists, "First");
+        assert_eq!(summary(&lists), "1 list · 1 column · 1 card");
+
+        add_list_with_a_card(&mut lists, "Second");
+        assert_eq!(summary(&lists), "2 lists · 2 columns · 2 cards");
+    }
 }

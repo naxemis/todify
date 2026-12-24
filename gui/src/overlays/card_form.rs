@@ -9,6 +9,7 @@ use iced::{Element, Length, widget};
 use todify_core::models::property::{Property, PropertyKind};
 
 use crate::app::{CardForm, CardFormMode, FieldValue, Message, PropertyField};
+use crate::locale::texts;
 use crate::overlays::dialog;
 use crate::style::{self, Palette};
 use crate::widgets::button::Variant;
@@ -26,9 +27,11 @@ pub(crate) fn view<'a>(
     form: &'a CardForm,
     properties: Vec<&'a Property>,
 ) -> Element<'a, Message> {
+    let catalog = texts();
+    let actions = &catalog.actions;
     let (title, submit_label) = match form.mode {
-        CardFormMode::Create(..) => ("New card", "Create"),
-        CardFormMode::Edit(..) => ("Edit card", "Save"),
+        CardFormMode::Create(..) => (&catalog.card_form.create_title, &actions.create),
+        CardFormMode::Edit(..) => (&catalog.card_form.edit_title, &actions.save),
     };
 
     let property_fields = properties.into_iter().filter_map(|property| {
@@ -48,8 +51,16 @@ pub(crate) fn view<'a>(
         title,
         fields.into(),
         [
-            ("Cancel", Variant::Secondary, Message::CardFormCancelled),
-            (submit_label, Variant::Primary, Message::CardFormSubmitted),
+            (
+                actions.cancel.as_str(),
+                Variant::Secondary,
+                Message::CardFormCancelled,
+            ),
+            (
+                submit_label.as_str(),
+                Variant::Primary,
+                Message::CardFormSubmitted,
+            ),
         ],
     );
 
@@ -73,7 +84,7 @@ fn input<'a>(palette: Palette, placeholder: &str, value: &str) -> TextInput<'a, 
 /// The name of the card.
 fn name_field<'a>(palette: Palette, name: &str) -> Element<'a, Message> {
     // `CARD_NAME_ID` is set here, so the focus task of the app finds the field.
-    input(palette, "Card name", name)
+    input(palette, &texts().card_form.name_placeholder, name)
         .id(CARD_NAME_ID)
         .on_input(Message::CardNameChanged)
         .into()
@@ -90,7 +101,7 @@ fn description_field<'a>(palette: Palette, form: &'a CardForm) -> Element<'a, Me
 
     // The width is `Fill` by default.
     text_editor(&form.description)
-        .placeholder("Description")
+        .placeholder(&texts().card_form.description_placeholder)
         .height(style::TEXT_AREA_HEIGHT)
         .size(style::FONT_SIZE_BODY)
         .line_height(text::LineHeight::Relative(style::LINE_HEIGHT))
@@ -120,7 +131,7 @@ fn property_field<'a>(
     let mut content = match &field.value {
         FieldValue::Text(value) => {
             let placeholder = if property.get_kind() == PropertyKind::Date {
-                "YYYY-MM-DD"
+                texts().card_form.date_placeholder.as_str()
             } else {
                 ""
             };

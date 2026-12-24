@@ -2,8 +2,9 @@
 // AGPL 3.0
 
 //! How the card properties of a list are worded. Core has no texts for the user,
-//! so the labels of the types and priorities, the values on a card and the
-//! messages about rejected options and values are here.
+//! so this module chooses them for the types and priorities, the values on a
+//! card and the rejected options and values. The texts themselves are in the
+//! catalog of [`crate::locale`].
 
 use std::fmt;
 
@@ -13,18 +14,21 @@ use todify_core::models::property::{Property, PropertyKind};
 use todify_core::models::property_value::{Priority, PropertyValue};
 
 use crate::app::FieldValue;
+use crate::locale::texts;
 
 /// The name of a property type, as in `KIND_LABELS` of
 /// `mockups/src/overlays/PropertyFormDialog.vue`.
 pub(crate) fn kind_label(kind: PropertyKind) -> &'static str {
+    let kinds = &texts().property.kinds;
+
     // No `_` arm: a new type must not compile until it has a label.
     match kind {
-        PropertyKind::Text => "Text",
-        PropertyKind::Number => "Number",
-        PropertyKind::Date => "Date",
-        PropertyKind::Priority => "Priority",
-        PropertyKind::Bool => "Checkbox",
-        PropertyKind::Choice => "Choice",
+        PropertyKind::Text => &kinds.text,
+        PropertyKind::Number => &kinds.number,
+        PropertyKind::Date => &kinds.date,
+        PropertyKind::Priority => &kinds.priority,
+        PropertyKind::Bool => &kinds.checkbox,
+        PropertyKind::Choice => &kinds.choice,
     }
 }
 
@@ -33,8 +37,8 @@ pub(crate) fn kind_label(kind: PropertyKind) -> &'static str {
 pub(crate) fn options_error_text(error: &PropertyError) -> Option<&'static str> {
     // No `_` arm: a new error must not compile until this is decided for it.
     match error {
-        PropertyError::NoOptions => Some("Add at least one option"),
-        PropertyError::EmptyOptionName => Some("Every option needs a name"),
+        PropertyError::NoOptions => Some(&texts().property.no_options),
+        PropertyError::EmptyOptionName => Some(&texts().property.empty_option_name),
         PropertyError::PropertyNotFound
         | PropertyError::EmptyName
         | PropertyError::UnexpectedOptions
@@ -76,10 +80,12 @@ impl fmt::Display for KindOption {
 
 /// The name of a priority.
 pub(crate) fn priority_label(priority: Priority) -> &'static str {
+    let priorities = &texts().property.priorities;
+
     match priority {
-        Priority::Low => "Low",
-        Priority::Medium => "Medium",
-        Priority::High => "High",
+        Priority::Low => &priorities.low,
+        Priority::Medium => &priorities.medium,
+        Priority::High => &priorities.high,
     }
 }
 
@@ -94,7 +100,7 @@ pub(crate) fn value_text(property: &Property, value: Option<&PropertyValue>) -> 
         (PropertyKind::Priority, &PropertyValue::Priority(priority)) => {
             Some(priority_label(priority).to_owned())
         }
-        (PropertyKind::Bool, PropertyValue::Bool(true)) => Some("Yes".to_owned()),
+        (PropertyKind::Bool, PropertyValue::Bool(true)) => Some(texts().property.yes.clone()),
         (PropertyKind::Choice, &PropertyValue::Choice(id)) => property
             .get_option_by_id(id)
             .map(|option| option.get_name().to_owned()),
@@ -116,8 +122,8 @@ pub(crate) fn value_text(property: &Property, value: Option<&PropertyValue>) -> 
 pub(crate) fn value_error_text(error: &PropertyError) -> Option<&'static str> {
     // No `_` arm: a new error must not compile until this is decided for it.
     match error {
-        PropertyError::InvalidNumber => Some("Enter a whole number"),
-        PropertyError::InvalidDate => Some("Use the format YYYY-MM-DD"),
+        PropertyError::InvalidNumber => Some(&texts().property.invalid_number),
+        PropertyError::InvalidDate => Some(&texts().property.invalid_date),
         PropertyError::PropertyNotFound
         | PropertyError::EmptyName
         | PropertyError::EmptyOptionName
@@ -140,17 +146,13 @@ pub(crate) struct ValueEntry<'a> {
     label: &'a str,
 }
 
-/// The label of the entry that chooses nothing: a card without a value, or a
-/// list without a sorting.
-const NONE_LABEL: &str = "None";
-
 impl<'a> ValueEntry<'a> {
     /// "None", then the priorities from the lowest. Core has no list of them, so
     /// a new one has to be added here by hand.
     pub(crate) fn priorities() -> Vec<Self> {
         let none = Self {
             value: FieldValue::Priority(None),
-            label: NONE_LABEL,
+            label: &texts().property.none,
         };
         let priorities = [Priority::Low, Priority::Medium, Priority::High].map(|priority| Self {
             value: FieldValue::Priority(Some(priority)),
@@ -164,7 +166,7 @@ impl<'a> ValueEntry<'a> {
     pub(crate) fn options(property: &'a Property) -> Vec<Self> {
         let none = Self {
             value: FieldValue::Choice(None),
-            label: NONE_LABEL,
+            label: &texts().property.none,
         };
         let options = property.get_options().iter().map(|option| Self {
             value: FieldValue::Choice(Some(option.get_id())),
@@ -195,7 +197,7 @@ impl<'a> SortPropertyEntry<'a> {
     pub(crate) fn all(properties: &[&'a Property]) -> Vec<Self> {
         let none = Self {
             property_id: None,
-            label: NONE_LABEL,
+            label: &texts().property.none,
         };
         let properties = properties.iter().map(|property| Self {
             property_id: Some(property.get_id()),
@@ -227,9 +229,11 @@ impl DirectionOption {
 
 impl fmt::Display for DirectionOption {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let directions = &texts().property.directions;
+
         formatter.write_str(match self.0 {
-            SortDirection::Ascending => "Ascending",
-            SortDirection::Descending => "Descending",
+            SortDirection::Ascending => &directions.ascending,
+            SortDirection::Descending => &directions.descending,
         })
     }
 }

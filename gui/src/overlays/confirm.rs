@@ -7,6 +7,7 @@
 use iced::widget::text;
 use iced::{Element, Length};
 
+use crate::locale::texts;
 use crate::overlays::dialog;
 use crate::style::{self, Palette};
 use crate::widgets::button::Variant;
@@ -26,6 +27,8 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     on_confirm: Message,
     on_cancel: Message,
 ) -> Element<'a, Message> {
+    let actions = &texts().actions;
+
     // `WordOrGlyph`: a long list name breaks between glyphs.
     let message = text(message)
         .size(style::FONT_SIZE_BODY)
@@ -43,7 +46,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         title,
         message.into(),
         [
-            ("Cancel", Variant::Secondary, on_cancel),
+            (actions.cancel.as_str(), Variant::Secondary, on_cancel),
             (confirm_label, confirm_variant, on_confirm),
         ],
     );

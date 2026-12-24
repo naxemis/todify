@@ -7,6 +7,7 @@
 use iced::widget::text;
 use iced::{Element, Length};
 
+use crate::locale::{fill, texts};
 use crate::overlays::dialog;
 use crate::style::{self, Palette};
 use crate::widgets::button::Variant;
@@ -25,6 +26,7 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     on_replace: Message,
     on_keep_both: Message,
 ) -> Element<'a, Message> {
+    let actions = &texts().actions;
     let (title, message) = title_and_message(names);
 
     // `WordOrGlyph`, so a long name without spaces wraps too.
@@ -38,9 +40,9 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
         title,
         message.into(),
         [
-            ("Cancel", Variant::Secondary, on_cancel),
-            ("Replace", Variant::Danger, on_replace),
-            ("Keep both", Variant::Primary, on_keep_both),
+            (actions.cancel.as_str(), Variant::Secondary, on_cancel),
+            (actions.replace.as_str(), Variant::Danger, on_replace),
+            (actions.keep_both.as_str(), Variant::Primary, on_keep_both),
         ],
     );
 
@@ -49,20 +51,18 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
 
 /// The title and the message of the dialog about `names`.
 fn title_and_message(names: &[&str]) -> (&'static str, String) {
+    let catalog = &texts().import_conflict;
+
     match names {
         [name] => (
-            "List already exists",
-            format!(
-                "“{name}” already exists. Replace it with the imported list, or keep both. \
-                 Replacing cannot be undone."
-            ),
+            &catalog.one_name.title,
+            fill(&catalog.one_name.message, &[("name", name)]),
         ),
         _ => (
-            "Lists already exist",
-            format!(
-                "{} names in the file are already used by your lists. Replace the existing \
-                 lists, or keep both. Replacing cannot be undone.",
-                names.len()
+            &catalog.more_names.title,
+            fill(
+                &catalog.more_names.message,
+                &[("count", &names.len().to_string())],
             ),
         ),
     }

@@ -1,0 +1,264 @@
+{
+  "app_name": "Todify",
+  "window": {
+    "saving": "Todify | Saving...",
+    "unsaved": "Todify | Unsaved"
+  },
+  "welcome": {
+    "tagline": "Lists, columns and cards, saved on your computer.",
+    "loading": "Loading lists…",
+    "open_lists": "Open lists"
+  },
+  "home": {
+    "title": "Lists",
+    "import": "Import",
+    "export_all": "Export all",
+    "new_list": "New list",
+    "hint": "Select a list in the sidebar to start working",
+    "options_hint": "Right-click a list for options",
+    "empty": "No lists yet",
+    "create_first_list": "Create your first list",
+    "summary": {
+      "lists": {
+        "one": "{count} list",
+        "other": "{count} lists"
+      },
+      "columns": {
+        "one": "{count} column",
+        "other": "{count} columns"
+      },
+      "cards": {
+        "one": "{count} card",
+        "other": "{count} cards"
+      },
+      "separator": " · "
+    }
+  },
+  "list": {
+    "sort": "Sort",
+    "sorted_ascending": "Sorted ↑",
+    "sorted_descending": "Sorted ↓",
+    "properties": "Properties",
+    "empty": "Select a list from the sidebar"
+  },
+  "settings": {
+    "title": "Settings",
+    "back": "← Back",
+    "theme": "Theme",
+    "data_file": "Data file",
+    "about": "About",
+    "version": "Todify {version}"
+  },
+  "sidebar": {
+    "home": "Home",
+    "settings": "Settings",
+    "empty": "No lists yet"
+  },
+  "table": {
+    "add_card": "Add card",
+    "add_column": "Add column"
+  },
+  "read_only_label": "Read-only",
+  "themes": {
+    "dark_blue": "Dark Blue",
+    "light": "Light",
+    "graphite": "Graphite",
+    "high_contrast": "High Contrast"
+  },
+  "error_details": {
+    "path_and_source": "{path}: {source}",
+    "data_directory_not_found": "The system data folder could not be found.",
+    "unsupported_format_version": "{path}: format version {version_found} is not supported",
+    "locked_by_another_instance": "{path}: locked by another instance",
+    "inside_data_directory": "{path}: an export cannot go into the data folder of Todify",
+    "no_lists": "{path}: the file holds no list",
+    "inconsistent_lists": "{path}: the lists in the file contradict themselves",
+    "list_id_limit_reached": "There are not enough list IDs left for the imported lists."
+  },
+  "errors": {
+    "data_folder_unavailable": {
+      "title": "Could not open the data folder",
+      "message": "Todify cannot open or create the folder for its files. Retry, or quit."
+    },
+    "locked_by_another_instance": {
+      "title": "Todify is already running",
+      "message": "Another Todify window is using your lists. Close it and retry, open the lists read-only, or quit."
+    },
+    "lists_save_failed": {
+      "title": "Could not save lists",
+      "message": "Your changes are still here. Retry now, or dismiss and keep working; the next save will try again."
+    },
+    "lists_load_failed": {
+      "title": "Could not load lists",
+      "message": "The lists file is damaged or cannot be read. Retry, or quit and leave the file unchanged.",
+      "message_with_work_anyway": "The lists file is damaged or has an unsupported format. Retry, quit and leave the file unchanged, or work anyway with empty lists. The next save will keep a copy of the file and overwrite it."
+    },
+    "lists_export_failed": {
+      "title": "Could not export lists",
+      "message": "Nothing was exported. Check the folder and try again."
+    },
+    "lists_import_failed": {
+      "title": "Could not import lists",
+      "message": "Nothing was imported, and your lists have not changed."
+    }
+  },
+  "warnings": {
+    "lists_recovered": {
+      "title": "Lists recovered",
+      "message": "Lists were recovered from a backup.",
+      "message_with_path": "Lists were recovered from a backup. The damaged file was kept as {path}"
+    },
+    "startup_snapshot_failed": {
+      "title": "Could not save the startup snapshot of your lists",
+      "message": "Todify will keep working, but there is no copy of the lists from before this session."
+    },
+    "directory_sync_failed": {
+      "title": "Could not confirm a write to disk",
+      "message": "Todify will keep working, but a power failure could undo its latest changes to your files."
+    },
+    "lists_refresh_failed": {
+      "title": "Could not refresh lists",
+      "message": "The lists on screen may be out of date. Todify will keep trying."
+    },
+    "autosave_failed": {
+      "title": "Could not save lists",
+      "message": "Your changes are still here. Todify will try again after your next change."
+    },
+    "preferences_save_failed": {
+      "title": "Could not save settings",
+      "message": "The new theme stays until you close Todify. Choose it again to retry."
+    },
+    "preferences_load_failed": {
+      "title": "Could not load settings",
+      "message": "Todify is using the default settings. The settings file is damaged or cannot be read."
+    }
+  },
+  "unsaved_changes": {
+    "not_saved": {
+      "title": "Unsaved changes",
+      "message": "Your changes are not saved. If you quit now, they will be lost."
+    },
+    "save_failed": {
+      "title": "Could not save lists",
+      "message": "Your changes are still here. Retry, or quit without saving them."
+    }
+  },
+  "confirm": {
+    "delete_list": {
+      "title": "Delete list?",
+      "message": "“{name}” and all its cards will be deleted. This cannot be undone."
+    },
+    "delete_column": {
+      "title": "Delete column?",
+      "message": "“{name}” and all its cards will be deleted. This cannot be undone."
+    },
+    "delete_card": {
+      "title": "Delete card?",
+      "message": "“{name}” will be deleted. This cannot be undone."
+    },
+    "delete_property": {
+      "title": "Delete property?",
+      "message": "“{name}” and its values on all cards will be deleted. This cannot be undone."
+    },
+    "delete_options": {
+      "title": "Delete options?",
+      "message": {
+        "one": "{count} card uses the deleted options and will lose its value. This cannot be undone.",
+        "other": "{count} cards use the deleted options and will lose their value. This cannot be undone."
+      }
+    }
+  },
+  "import_conflict": {
+    "one_name": {
+      "title": "List already exists",
+      "message": "“{name}” already exists. Replace it with the imported list, or keep both. Replacing cannot be undone."
+    },
+    "more_names": {
+      "title": "Lists already exist",
+      "message": "{count} names in the file are already used by your lists. Replace the existing lists, or keep both. Replacing cannot be undone."
+    }
+  },
+  "list_name": {
+    "create_title": "New list",
+    "rename_title": "Rename list",
+    "placeholder": "List name"
+  },
+  "column_name": {
+    "create_title": "New column",
+    "rename_title": "Rename column",
+    "placeholder": "Column name"
+  },
+  "card_form": {
+    "create_title": "New card",
+    "edit_title": "Edit card",
+    "name_placeholder": "Card name",
+    "description_placeholder": "Description",
+    "date_placeholder": "YYYY-MM-DD"
+  },
+  "property_form": {
+    "create_title": "New property",
+    "edit_title": "Edit property",
+    "name_placeholder": "Property name",
+    "option_placeholder": "Option name",
+    "type_label": "Type",
+    "add_option": "Add option"
+  },
+  "properties": {
+    "title": "Properties",
+    "empty": "This list has no properties yet",
+    "add_property": "Add property"
+  },
+  "sort_form": {
+    "title": "Sort cards",
+    "property_label": "Property",
+    "direction_label": "Direction"
+  },
+  "property": {
+    "kinds": {
+      "text": "Text",
+      "number": "Number",
+      "date": "Date",
+      "priority": "Priority",
+      "checkbox": "Checkbox",
+      "choice": "Choice"
+    },
+    "priorities": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
+    "directions": {
+      "ascending": "Ascending",
+      "descending": "Descending"
+    },
+    "yes": "Yes",
+    "none": "None",
+    "no_options": "Add at least one option",
+    "empty_option_name": "Every option needs a name",
+    "invalid_number": "Enter a whole number",
+    "invalid_date": "Use the format YYYY-MM-DD"
+  },
+  "details": {
+    "more": "More details",
+    "hide": "Hide details"
+  },
+  "actions": {
+    "quit": "Quit",
+    "retry": "Retry",
+    "dismiss": "Dismiss",
+    "read_only": "Read-only",
+    "work_anyway": "Work anyway",
+    "cancel": "Cancel",
+    "save_and_close": "Save and close",
+    "create": "Create",
+    "save": "Save",
+    "rename": "Rename",
+    "edit": "Edit",
+    "close": "Close",
+    "apply": "Apply",
+    "delete": "Delete",
+    "export": "Export",
+    "replace": "Replace",
+    "keep_both": "Keep both"
+  }
+}

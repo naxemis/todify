@@ -8,6 +8,7 @@ use iced::{Element, Length};
 use todify_core::managers::list_manager::ListManager;
 
 use crate::app::Message;
+use crate::locale::texts;
 use crate::style::{self, Palette};
 use crate::widgets::sidebar;
 
@@ -35,7 +36,7 @@ pub(crate) fn sidebar_layout<'a>(
 /// The "Read-only" label of a screen header. It never wraps, and in a header row
 /// it keeps its full width next to an element that fills the rest.
 pub(crate) fn read_only_label<'a>(palette: Palette) -> Element<'a, Message> {
-    text("Read-only")
+    text(&texts().read_only_label)
         .size(style::FONT_SIZE_CAPTION)
         .font(style::FONT_SEMIBOLD)
         .wrapping(text::Wrapping::None)

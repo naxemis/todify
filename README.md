@@ -48,7 +48,7 @@ The author chose the color palettes and decided how each part should look and be
 - [x] Autosave after a period of inactivity
 - [x] Single-instance lock
 - [x] Warnings shown as toasts
-- [ ] Localized error messages
+- [x] Interface texts in one catalog, ready for other languages
 
 ## Requirements
 
