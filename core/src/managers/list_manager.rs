@@ -84,6 +84,20 @@ impl ListManager {
         self.lists.values().collect()
     }
 
+    /// Returns a copy of the manager that holds only the list with the given ID.
+    ///
+    /// The list keeps its ID, and the next list added to the copy gets the ID after it.
+    ///
+    /// Returns `None` if no list has the given ID.
+    pub fn with_only(&self, id: u16) -> Option<Self> {
+        let list = self.lists.get(&id)?.clone();
+
+        Some(Self {
+            lists: BTreeMap::from([(id, list)]),
+            next_id: u32::from(id) + 1,
+        })
+    }
+
     /// Renames the list with the given ID.
     ///
     /// Leading and trailing whitespace is removed from `new_name`.
@@ -232,6 +246,46 @@ mod tests {
         let result = manager.remove(0);
 
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn with_only_keeps_only_the_given_list() {
+        let mut manager = ListManager::new();
+        manager.add("A").unwrap();
+        let id_b = manager.add("B").unwrap();
+        manager.add("C").unwrap();
+
+        let result = manager.with_only(id_b).unwrap();
+
+        let lists: Vec<(u16, &str)> = result
+            .get_all()
+            .iter()
+            .map(|list| (list.get_id(), list.get_name()))
+            .collect();
+        assert_eq!(lists, vec![(id_b, "B")]);
+        assert_eq!(manager.get_all().len(), 3);
+    }
+
+    #[test]
+    fn with_only_missing() {
+        let mut manager = ListManager::new();
+        let id = manager.add("A").unwrap();
+
+        assert!(manager.with_only(id + 1).is_none());
+    }
+
+    #[test]
+    fn add_after_with_only_does_not_overwrite_the_list() {
+        let mut manager = ListManager::new();
+        manager.add("A").unwrap();
+        let id_b = manager.add("B").unwrap();
+        let mut result = manager.with_only(id_b).unwrap();
+
+        let added = result.add("C");
+
+        assert_eq!(added, Ok(id_b + 1));
+        assert_eq!(result.get_by_id(id_b).unwrap().get_name(), "B");
+        assert_eq!(result.get_all().len(), 2);
     }
 
     #[test]

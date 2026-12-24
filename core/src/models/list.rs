@@ -24,8 +24,6 @@ pub struct List {
     #[serde(default, skip_serializing_if = "PropertyManager::is_unused")]
     property_manager: PropertyManager,
     /// `None` while the cards are in their manual order.
-    // Full Release (import-export): the sorting is a part of the list, so an exported
-    // list has to keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     card_sort: Option<CardSort>,
 }
