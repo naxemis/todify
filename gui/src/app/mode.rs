@@ -31,6 +31,7 @@ impl WorkingMode {
 // The messages of an export pass: it changes no list and writes none of the
 // lists files. So does `ListMenuOpened`, because in read-only mode the menu of
 // a list holds only "Export"; the messages of its other items stay blocked.
+// The messages of an import are blocked, because it adds lists.
 // `ThemeSelected` passes: read-only mode changes the theme of its window, and
 // the save of the preferences checks the mode. After the window takes over the
 // lock, that theme stays and is saved with the next choice.
@@ -38,7 +39,10 @@ fn allowed_in_read_only(message: &Message) -> bool {
     match message {
         // They change the lists or open a way to change them;
         // `WorkAnywayRequested` replaces them with empty ones.
-        Message::ColumnMenuOpened(..)
+        Message::ImportRequested
+        | Message::ImportPathChosen(_)
+        | Message::ImportRead(_)
+        | Message::ColumnMenuOpened(..)
         | Message::CardMenuOpened(..)
         | Message::CreateListRequested
         | Message::CreateColumnRequested(_)
@@ -130,6 +134,8 @@ mod tests {
     use crate::app::FieldValue;
     use crate::style::ThemeId;
     use iced::widget::text_editor;
+    use std::sync::Arc;
+    use todify_core::errors::transfer_error::TransferError;
     use todify_core::helpers::load_outcome::LoadOutcome;
     use todify_core::models::card_sort::SortDirection;
     use todify_core::models::property::PropertyKind;
@@ -137,6 +143,9 @@ mod tests {
     /// Every message that read-only mode stops.
     fn blocked_messages() -> Vec<Message> {
         vec![
+            Message::ImportRequested,
+            Message::ImportPathChosen(None),
+            Message::ImportRead(Err(Arc::new(TransferError::ListIdLimitReached))),
             Message::ColumnMenuOpened(1, 1),
             Message::CardMenuOpened(1, 1, 1),
             Message::CreateListRequested,

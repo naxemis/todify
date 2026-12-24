@@ -1,8 +1,8 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-//! The file dialog of the system for moving lists to a file, and the file name
-//! that it suggests.
+//! The file dialogs of the system for moving lists to and from a file, and the
+//! file name that the save dialog suggests.
 
 use std::path::PathBuf;
 
@@ -22,21 +22,39 @@ const MAX_LIST_NAME_CHARS: usize = 100;
 /// corrected path could name another file, which the dialog never asked about,
 /// and the export would replace it without a word.
 pub(super) fn save_dialog(file_name: String) -> Task<Option<PathBuf>> {
+    json_dialog(move |dialog| dialog.set_file_name(&file_name).save_file())
+}
+
+/// Asks the user which JSON file to open, one only. The dialog has the Todify
+/// window as its parent. Gives `None` when the user cancels and when there is
+/// no window.
+pub(super) fn open_dialog() -> Task<Option<PathBuf>> {
+    json_dialog(rfd::AsyncFileDialog::pick_file)
+}
+
+/// Opens a file dialog for JSON files with the Todify window as its parent.
+/// `show` finishes the dialog and opens it, which decides what it asks for.
+fn json_dialog<F>(
+    show: impl Fn(rfd::AsyncFileDialog) -> F + Clone + Send + 'static,
+) -> Task<Option<PathBuf>>
+where
+    F: Future<Output = Option<rfd::FileHandle>> + Send + 'static,
+{
     window::oldest().then(move |window_id| {
         let Some(window_id) = window_id else {
             return Task::done(None);
         };
         // A copy, because `then` may call this closure more than once.
-        let file_name = file_name.clone();
+        let show = show.clone();
 
         // The window lends its handle only inside `run`, so the dialog is built
         // there. What comes out is a future, which the next step waits for.
         window::run(window_id, move |parent| {
-            rfd::AsyncFileDialog::new()
+            let dialog = rfd::AsyncFileDialog::new()
                 .add_filter("JSON", &["json"])
-                .set_file_name(file_name)
-                .set_parent(parent)
-                .save_file()
+                .set_parent(parent);
+
+            show(dialog)
         })
         .then(Task::future)
         .map(|file| file.map(|file| file.path().to_path_buf()))

@@ -20,7 +20,7 @@ use todify_core::errors::property_error::PropertyError;
 use todify_core::errors::storage_error::StorageError;
 use todify_core::errors::transfer_error::TransferError;
 use todify_core::helpers::directory_sync::DirectorySync;
-use todify_core::helpers::list_transfer::export_lists;
+use todify_core::helpers::list_transfer::{ImportMode, ImportedLists, export_lists, read_lists};
 use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
@@ -145,6 +145,14 @@ pub enum Message {
     ExportPathChosen(Option<PathBuf>),
     /// The write of an export ended.
     ListsExported(Result<(), Arc<TransferError>>),
+    /// The user clicked "Import" on Home.
+    ImportRequested,
+    /// The open dialog of an import closed; holds the chosen path, `None`
+    /// when the user cancelled it.
+    ImportPathChosen(Option<PathBuf>),
+    /// The read of the file of an import ended; holds its lists, which are not
+    /// merged yet.
+    ImportRead(Result<ImportedLists, Arc<TransferError>>),
     /// The user clicked "Add column"; holds the list ID.
     CreateColumnRequested(u16),
     /// The user right-clicked a column name; holds the list ID first and the
@@ -278,6 +286,8 @@ enum Error {
     ListsSaveFailed(Arc<StorageError>),
     /// The export that the user asked for wrote no file.
     ListsExportFailed(Arc<TransferError>),
+    /// The import that the user asked for added no list.
+    ListsImportFailed(Arc<TransferError>),
 }
 
 /// The state of the open error dialog.
@@ -520,6 +530,8 @@ pub(crate) enum PendingAction {
 enum FileDialog {
     /// Holds the lists to export, as they were when the user asked.
     Export(ListManager),
+    /// Holds nothing: what an import adds is in the file that the user picks.
+    Import,
 }
 
 /// The open question about unsaved changes, asked before the window closes.
@@ -873,8 +885,9 @@ impl App {
             Message::ErrorRetryRequested => {
                 match self.current_error.take().map(|open| open.error) {
                     Some(Error::ListsSaveFailed(_)) => self.requested_save_task(),
-                    // Its dialog has no "Retry": the user starts an export anew.
-                    Some(Error::ListsExportFailed(_)) => Task::none(),
+                    // Their dialogs have no "Retry": the user starts an export
+                    // or an import anew.
+                    Some(Error::ListsExportFailed(_) | Error::ListsImportFailed(_)) => Task::none(),
                     Some(
                         Error::DataFolderUnavailable(_)
                         | Error::LockedByAnotherInstance(_)
@@ -1026,6 +1039,17 @@ impl App {
             Message::ListsExported(Ok(())) => Task::none(),
             Message::ListsExported(Err(error)) => {
                 self.current_error = Some(OpenError::new(Error::ListsExportFailed(error)));
+                Task::none()
+            }
+            Message::ImportRequested => self.request_import(),
+            Message::ImportPathChosen(path) => self.read_import_task(path),
+            // The new lists show in the sidebar, so there is nothing to tell.
+            Message::ImportRead(Ok(imported)) => {
+                self.merge_imported_lists(imported);
+                Task::none()
+            }
+            Message::ImportRead(Err(error)) => {
+                self.current_error = Some(OpenError::new(Error::ListsImportFailed(error)));
                 Task::none()
             }
             Message::CreateColumnRequested(list_id) => {
@@ -1629,6 +1653,15 @@ impl App {
                 Message::ErrorDetailsToggled,
                 [("Dismiss", Variant::Secondary, Message::ErrorDismissed)],
             )),
+            Error::ListsImportFailed(transfer_error) => Some(error::view(
+                palette,
+                "Could not import lists",
+                "Nothing was imported, and your lists have not changed.",
+                Some(transfer_error_detail(transfer_error)),
+                expanded,
+                Message::ErrorDetailsToggled,
+                [("Dismiss", Variant::Secondary, Message::ErrorDismissed)],
+            )),
         }
     }
 
@@ -1731,6 +1764,50 @@ impl App {
             async move { export_lists(&lists, &path).map_err(Arc::new) },
             Message::ListsExported,
         )
+    }
+
+    /// Asks which file to import lists from. Does nothing without loaded lists
+    /// or while a file dialog is open.
+    fn request_import(&mut self) -> Task<Message> {
+        if self.lists.is_none() || self.file_dialog.is_some() {
+            return Task::none();
+        }
+
+        self.file_dialog = Some(FileDialog::Import);
+
+        transfer::open_dialog().map(Message::ImportPathChosen)
+    }
+
+    /// Starts reading the lists from the file at `path` in the background.
+    /// Without a path, so after a cancelled dialog, nothing is read.
+    fn read_import_task(&mut self, path: Option<PathBuf>) -> Task<Message> {
+        // `take` comes first, so a cancelled dialog is forgotten too.
+        let (Some(FileDialog::Import), Some(path)) = (self.file_dialog.take(), path) else {
+            return Task::none();
+        };
+
+        Task::perform(
+            async move { read_lists(&path).map_err(Arc::new) },
+            Message::ImportRead,
+        )
+    }
+
+    /// Adds the imported lists to the loaded ones and marks a change. The
+    /// screen, the selected list and the open dialogs stay as they are. When
+    /// core rejects the lists, nothing changes and the error dialog opens.
+    fn merge_imported_lists(&mut self, imported: ImportedLists) {
+        let Some(lists) = &mut self.lists else {
+            return;
+        };
+
+        // Placeholder: a name that a list already has asks nothing yet.
+        match lists.import(imported, ImportMode::KeepBoth) {
+            Ok(()) => self.mark_changed(),
+            Err(error) => {
+                let failed = Error::ListsImportFailed(Arc::new(error));
+                self.current_error = Some(OpenError::new(failed));
+            }
+        }
     }
 
     /// Closes the context menu and opens the column name dialog with the
@@ -5163,7 +5240,9 @@ mod tests {
     /// The IDs and names of the lists that the open save dialog of `app` is for.
     /// `None` without that dialog.
     fn lists_to_export(app: &App) -> Option<Vec<(u16, &str)>> {
-        let FileDialog::Export(lists) = app.file_dialog.as_ref()?;
+        let FileDialog::Export(lists) = app.file_dialog.as_ref()? else {
+            return None;
+        };
 
         Some(
             lists
@@ -5499,6 +5578,202 @@ mod tests {
         for (error, detail) in cases {
             assert_eq!(transfer_error_detail(&error), detail);
         }
+    }
+
+    /// Lists with `names`, read back from a file in a temporary directory,
+    /// which is the only way to make [`ImportedLists`].
+    fn imported_lists(names: &[&str]) -> ImportedLists {
+        let mut lists = ListManager::new();
+        for name in names {
+            lists.add(name).unwrap();
+        }
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join("import.json");
+        export_lists(&lists, &path).unwrap();
+
+        read_lists(&path).unwrap()
+    }
+
+    /// The names of the lists of `app`, ordered by ID.
+    fn list_names(app: &App) -> Vec<&str> {
+        let lists = app.lists.as_ref().unwrap();
+
+        lists.get_all().into_iter().map(List::get_name).collect()
+    }
+
+    /// Whether `app` shows the dialog of a failed import, with its detail
+    /// hidden.
+    fn shows_import_dialog(app: &App) -> bool {
+        matches!(
+            app.current_error,
+            Some(OpenError {
+                error: Error::ListsImportFailed(_),
+                details_expanded: false,
+            })
+        )
+    }
+
+    // The tasks of the import tests are dropped without running, so no dialog
+    // opens and the chosen path is never read.
+
+    #[test]
+    fn requesting_an_import_opens_one_open_dialog() {
+        let mut empty = App::initial();
+        empty.lists = Some(ListManager::new());
+
+        for mut app in [app_with_two_lists(), empty] {
+            let first = app.update(Message::ImportRequested);
+            let second = app.update(Message::ImportRequested);
+
+            assert_eq!(first.units(), 1);
+            assert_eq!(second.units(), 0);
+            assert!(matches!(app.file_dialog, Some(FileDialog::Import)));
+        }
+    }
+
+    #[test]
+    fn no_import_starts_without_lists() {
+        let mut app = App::initial();
+
+        let task = app.update(Message::ImportRequested);
+
+        assert_eq!(task.units(), 0);
+        assert!(app.file_dialog.is_none());
+    }
+
+    #[test]
+    fn an_open_file_dialog_blocks_the_other_transfer() {
+        let mut importing = app_with_two_lists();
+        let _ = importing.update(Message::ImportRequested);
+        let mut exporting = app_with_two_lists();
+        let _ = exporting.update(Message::ExportAllRequested);
+
+        for message in [Message::ExportAllRequested, Message::ExportListRequested(0)] {
+            let case = format!("{message:?}");
+
+            let task = importing.update(message);
+
+            assert_eq!(task.units(), 0, "{case}");
+            assert!(
+                matches!(importing.file_dialog, Some(FileDialog::Import)),
+                "{case}"
+            );
+        }
+
+        let task = exporting.update(Message::ImportRequested);
+
+        assert_eq!(task.units(), 0);
+        assert_eq!(lists_to_export(&exporting), Some(vec![(0, "A"), (1, "B")]));
+    }
+
+    #[test]
+    fn a_cancelled_open_dialog_shows_no_error_and_another_can_open() {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ImportRequested);
+
+        let task = app.update(Message::ImportPathChosen(None));
+
+        assert_eq!(task.units(), 0);
+        assert!(app.file_dialog.is_none());
+        assert!(app.current_error.is_none());
+        assert_eq!(app.update(Message::ImportRequested).units(), 1);
+    }
+
+    #[test]
+    fn a_chosen_path_starts_the_read_and_forgets_the_dialog() {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ImportRequested);
+        let path = Some(PathBuf::from("import.json"));
+
+        let task = app.update(Message::ImportPathChosen(path));
+
+        assert_eq!(task.units(), 1);
+        assert!(app.file_dialog.is_none());
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn a_successful_import_adds_the_lists_and_starts_the_autosave() {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ListSelected(1));
+        let _ = app.update(Message::CreateListRequested);
+
+        let task = app.update(Message::ImportRead(Ok(imported_lists(&["C", "D"]))));
+
+        assert_eq!(task.units(), 0);
+        assert_eq!(list_names(&app), ["A", "B", "C", "D"]);
+        assert!(app.dirty);
+        assert!(app.autosave.number().is_some());
+        assert!(app.current_error.is_none());
+        assert!(matches!(app.current_screen, Screen::List));
+        assert_eq!(app.selected_list, Some(1));
+        assert!(app.list_form.is_some());
+    }
+
+    // Temporary: until the app asks about a taken name, both lists are kept.
+    #[test]
+    fn an_imported_list_with_a_taken_name_is_added_with_a_number() {
+        let mut app = app_with_two_lists();
+
+        let _ = app.update(Message::ImportRead(Ok(imported_lists(&["A"]))));
+
+        assert_eq!(list_names(&app), ["A", "B", "A (2)"]);
+    }
+
+    #[test]
+    fn a_failed_read_opens_its_dialog_and_changes_nothing() {
+        // "Retry" is not in the dialog, so its message only closes it.
+        for close in [Message::ErrorDismissed, Message::ErrorRetryRequested] {
+            let case = format!("{close:?}");
+            let mut app = app_with_two_lists();
+            let error = Arc::new(TransferError::NoLists {
+                path: PathBuf::from("import.json"),
+            });
+
+            let _ = app.update(Message::ImportRead(Err(error)));
+
+            assert!(shows_import_dialog(&app), "{case}");
+            assert_eq!(list_names(&app), ["A", "B"], "{case}");
+            assert!(!app.dirty, "{case}");
+            assert!(app.autosave.number().is_none(), "{case}");
+
+            let task = app.update(close);
+
+            assert_eq!(task.units(), 0, "{case}");
+            assert!(app.current_error.is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn a_failed_merge_opens_the_same_dialog_and_changes_nothing() {
+        // The only list takes the last ID.
+        let mut lists: ListManager =
+            serde_json::from_str(r#"{"lists":{},"next_id":65535}"#).unwrap();
+        lists.add("A").unwrap();
+        let mut app = App::initial();
+        app.lists = Some(lists);
+
+        let _ = app.update(Message::ImportRead(Ok(imported_lists(&["B"]))));
+
+        assert!(shows_import_dialog(&app));
+        assert_eq!(list_names(&app), ["A"]);
+        assert!(!app.dirty);
+        assert!(app.autosave.number().is_none());
+
+        let _ = app.update(Message::ErrorDismissed);
+
+        assert!(app.current_error.is_none());
+    }
+
+    #[test]
+    fn read_only_starts_no_import() {
+        let mut app = app_with_two_lists();
+        app.mode = WorkingMode::ReadOnly;
+
+        let task = app.update(Message::ImportRequested);
+
+        assert_eq!(task.units(), 0);
+        assert!(app.file_dialog.is_none());
     }
 
     /// The IDs of the properties of [`app_with_every_property`].

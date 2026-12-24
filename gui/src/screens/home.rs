@@ -13,10 +13,11 @@ use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
 
 /// The header and, under it, the hint or the empty state. While there are lists,
-/// the header has "Export all" and "New list". Naming a list happens in the list
-/// name dialog, not here. With `read_only` nothing offers an edit: "New list" is
-/// gone, "Export all" stays and the "Read-only" label follows it, also without
-/// lists.
+/// the header has "Import", "Export all" and "New list"; without lists "Import"
+/// is in the empty state instead. Naming a list happens in the list name dialog,
+/// not here. With `read_only` nothing offers an edit: "Import" and "New list"
+/// are gone, "Export all" stays and the "Read-only" label follows it, also
+/// without lists.
 pub(crate) fn view<'a>(
     palette: Palette,
     lists: &'a ListManager,
@@ -32,6 +33,10 @@ pub(crate) fn view<'a>(
     let mut header = row![title]
         .spacing(style::SCREEN_HEADER_ITEM_GAP)
         .align_y(alignment::Vertical::Center);
+
+    if has_lists && !read_only {
+        header = header.push(import_button(palette));
+    }
 
     if has_lists {
         let export_all = button::view(
@@ -89,23 +94,35 @@ fn hint<'a>(palette: Palette, lists: &ListManager) -> Element<'a, Message> {
 }
 
 /// "No lists yet" and, without `read_only`, a button that creates the first
-/// list.
+/// list with "Import" under it.
 fn empty_state<'a>(palette: Palette, read_only: bool) -> Element<'a, Message> {
     let mut content = column![caption(palette, "No lists yet")]
         .spacing(style::EMPTY_STATE_GAP)
         .align_x(alignment::Horizontal::Center);
 
     if !read_only {
-        content = content.push(button::view(
+        let create_first = button::view(
             palette,
             Variant::Primary,
             "Create your first list",
             false,
             Message::CreateListRequested,
-        ));
+        );
+        content = content.push(create_first).push(import_button(palette));
     }
 
     content.into()
+}
+
+/// "Import", which is in the header or in the empty state.
+fn import_button<'a>(palette: Palette) -> Element<'a, Message> {
+    button::view(
+        palette,
+        Variant::Secondary,
+        "Import",
+        false,
+        Message::ImportRequested,
+    )
 }
 
 /// Small secondary text, for the summary and the hints.
