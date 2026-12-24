@@ -20,6 +20,8 @@ pub(crate) struct Catalog {
     pub(crate) errors: Errors,
     pub(crate) warnings: Warnings,
     pub(crate) unsaved_changes: UnsavedChanges,
+    pub(crate) confirm: Confirm,
+    pub(crate) import_conflict: ImportConflict,
     pub(crate) list_name: NameDialog,
     pub(crate) column_name: NameDialog,
     pub(crate) card_form: CardDialog,
@@ -122,6 +124,54 @@ pub(crate) struct ListsRecovered {
 pub(crate) struct UnsavedChanges {
     pub(crate) not_saved: Notice,
     pub(crate) save_failed: Notice,
+}
+
+/// The questions of the dialog that confirms a deletion. The messages that name
+/// what is deleted are templates for `fill`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Confirm {
+    pub(crate) delete_list: Notice,
+    pub(crate) delete_column: Notice,
+    pub(crate) delete_card: Notice,
+    pub(crate) delete_property: Notice,
+    pub(crate) delete_options: DeleteOptions,
+}
+
+/// The question about deleted options. Its message counts the cards that use
+/// them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DeleteOptions {
+    pub(crate) title: String,
+    pub(crate) message: Plural,
+}
+
+/// A text about a number of things, with `{count}` for the number. It has the
+/// two forms of English; languages such as Polish need more.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Plural {
+    pub(crate) one: String,
+    pub(crate) other: String,
+}
+
+impl Plural {
+    /// The form for `count`, with `count` as its `{count}`. Only 1 takes `one`.
+    pub(crate) fn with_count(&self, count: usize) -> String {
+        let template = if count == 1 { &self.one } else { &self.other };
+
+        fill(template, &[("count", &count.to_string())])
+    }
+}
+
+/// The texts of the dialog about imported names that are already in use. The
+/// messages are templates for `fill`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ImportConflict {
+    pub(crate) one_name: Notice,
+    pub(crate) more_names: Notice,
 }
 
 /// The texts of a dialog that names a new list or column, or renames one.
@@ -230,7 +280,7 @@ pub(crate) struct Details {
     pub(crate) hide: String,
 }
 
-/// The labels of the buttons that more than one place can use.
+/// The labels of the buttons and menu items that more than one place can use.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Actions {
@@ -247,6 +297,10 @@ pub(crate) struct Actions {
     pub(crate) edit: String,
     pub(crate) close: String,
     pub(crate) apply: String,
+    pub(crate) delete: String,
+    pub(crate) export: String,
+    pub(crate) replace: String,
+    pub(crate) keep_both: String,
 }
 
 const ENGLISH: &str = include_str!("../locales/en.json");
@@ -345,6 +399,18 @@ mod tests {
             .remove("tagline");
 
         assert!(serde_json::from_value::<Catalog>(catalog).is_err());
+    }
+
+    #[test]
+    fn a_plural_takes_the_form_for_the_count() {
+        let cards = Plural {
+            one: "{count} card".to_owned(),
+            other: "{count} cards".to_owned(),
+        };
+
+        assert_eq!(cards.with_count(0), "0 cards");
+        assert_eq!(cards.with_count(1), "1 card");
+        assert_eq!(cards.with_count(2), "2 cards");
     }
 
     #[test]

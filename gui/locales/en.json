@@ -87,6 +87,41 @@
       "message": "Your changes are still here. Retry, or quit without saving them."
     }
   },
+  "confirm": {
+    "delete_list": {
+      "title": "Delete list?",
+      "message": "“{name}” and all its cards will be deleted. This cannot be undone."
+    },
+    "delete_column": {
+      "title": "Delete column?",
+      "message": "“{name}” and all its cards will be deleted. This cannot be undone."
+    },
+    "delete_card": {
+      "title": "Delete card?",
+      "message": "“{name}” will be deleted. This cannot be undone."
+    },
+    "delete_property": {
+      "title": "Delete property?",
+      "message": "“{name}” and its values on all cards will be deleted. This cannot be undone."
+    },
+    "delete_options": {
+      "title": "Delete options?",
+      "message": {
+        "one": "{count} card uses the deleted options and will lose its value. This cannot be undone.",
+        "other": "{count} cards use the deleted options and will lose their value. This cannot be undone."
+      }
+    }
+  },
+  "import_conflict": {
+    "one_name": {
+      "title": "List already exists",
+      "message": "“{name}” already exists. Replace it with the imported list, or keep both. Replacing cannot be undone."
+    },
+    "more_names": {
+      "title": "Lists already exist",
+      "message": "{count} names in the file are already used by your lists. Replace the existing lists, or keep both. Replacing cannot be undone."
+    }
+  },
   "list_name": {
     "create_title": "New list",
     "rename_title": "Rename list",
@@ -164,6 +199,10 @@
     "rename": "Rename",
     "edit": "Edit",
     "close": "Close",
-    "apply": "Apply"
+    "apply": "Apply",
+    "delete": "Delete",
+    "export": "Export",
+    "replace": "Replace",
+    "keep_both": "Keep both"
   }
 }

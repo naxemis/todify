@@ -31,7 +31,7 @@ use todify_core::models::list::List;
 use todify_core::models::property::{OptionDraft, Property, PropertyKind};
 use todify_core::models::property_value::{Priority, PropertyValue};
 
-use crate::locale::texts;
+use crate::locale::{Notice, fill, texts};
 use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, import_conflict, list_name, properties,
     property_form, sort_form, toast, unsaved_changes,
@@ -1469,17 +1469,19 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill);
 
+        let actions = &texts().actions;
+
         if let Some(menu) = &self.context_menu {
             let items = match menu.target {
                 MenuTarget::List(list_id) => list_menu_items(list_id, self.mode),
                 MenuTarget::Column { list_id, column_id } => vec![
                     (
-                        "Rename",
+                        actions.rename.as_str(),
                         context_menu::ItemKind::Normal,
                         Message::RenameColumnRequested(list_id, column_id),
                     ),
                     (
-                        "Delete",
+                        actions.delete.as_str(),
                         context_menu::ItemKind::Danger,
                         Message::DeleteColumnRequested(list_id, column_id),
                     ),
@@ -1490,12 +1492,12 @@ impl App {
                     card_id,
                 } => vec![
                     (
-                        "Edit",
+                        actions.edit.as_str(),
                         context_menu::ItemKind::Normal,
                         Message::EditCardRequested(list_id, column_id, card_id),
                     ),
                     (
-                        "Delete",
+                        actions.delete.as_str(),
                         context_menu::ItemKind::Danger,
                         Message::DeleteCardRequested(list_id, column_id, card_id),
                     ),
@@ -1561,7 +1563,7 @@ impl App {
                 palette,
                 title,
                 message,
-                "Delete",
+                &actions.delete,
                 true,
                 Message::PendingActionConfirmed,
                 Message::PendingActionCancelled,
@@ -2994,8 +2996,9 @@ fn list_menu_items(
     list_id: u16,
     mode: WorkingMode,
 ) -> Vec<(&'static str, context_menu::ItemKind, Message)> {
+    let actions = &texts().actions;
     let export = (
-        "Export",
+        actions.export.as_str(),
         context_menu::ItemKind::Normal,
         Message::ExportListRequested(list_id),
     );
@@ -3003,13 +3006,13 @@ fn list_menu_items(
     match mode {
         WorkingMode::Normal => vec![
             (
-                "Rename",
+                actions.rename.as_str(),
                 context_menu::ItemKind::Normal,
                 Message::RenameListRequested(list_id),
             ),
             export,
             (
-                "Delete",
+                actions.delete.as_str(),
                 context_menu::ItemKind::Danger,
                 Message::DeleteListRequested(list_id),
             ),
@@ -3025,28 +3028,20 @@ fn confirmation_text(
     lists: &ListManager,
     action: &PendingAction,
 ) -> Option<(&'static str, String)> {
+    let confirm = &texts().confirm;
+    // The question about one thing, which its message names.
+    let about = |notice: &'static Notice, name: &str| -> (&'static str, String) {
+        (&notice.title, fill(&notice.message, &[("name", name)]))
+    };
+
     match *action {
-        PendingAction::DeleteList(list_id) => lists.get_by_id(list_id).map(|list| {
-            (
-                "Delete list?",
-                format!(
-                    "“{}” and all its cards will be deleted. This cannot be undone.",
-                    list.get_name()
-                ),
-            )
-        }),
+        PendingAction::DeleteList(list_id) => lists
+            .get_by_id(list_id)
+            .map(|list| about(&confirm.delete_list, list.get_name())),
         PendingAction::DeleteColumn { list_id, column_id } => lists
             .get_by_id(list_id)
             .and_then(|list| list.get_column_by_id(column_id))
-            .map(|column| {
-                (
-                    "Delete column?",
-                    format!(
-                        "“{}” and all its cards will be deleted. This cannot be undone.",
-                        column.get_name()
-                    ),
-                )
-            }),
+            .map(|column| about(&confirm.delete_column, column.get_name())),
         PendingAction::DeleteCard {
             list_id,
             column_id,
@@ -3054,42 +3049,18 @@ fn confirmation_text(
         } => lists
             .get_by_id(list_id)
             .and_then(|list| list.get_card_by_id(column_id, card_id))
-            .map(|card| {
-                (
-                    "Delete card?",
-                    format!(
-                        "“{}” will be deleted. This cannot be undone.",
-                        card.get_name()
-                    ),
-                )
-            }),
+            .map(|card| about(&confirm.delete_card, card.get_name())),
         PendingAction::DeleteProperty {
             list_id,
             property_id,
         } => lists
             .get_by_id(list_id)
             .and_then(|list| list.get_property_by_id(property_id))
-            .map(|property| {
-                (
-                    "Delete property?",
-                    format!(
-                        "“{}” and its values on all cards will be deleted. This cannot be undone.",
-                        property.get_name()
-                    ),
-                )
-            }),
+            .map(|property| about(&confirm.delete_property, property.get_name())),
         PendingAction::DeletePropertyOptions { card_count } => {
-            let message = if card_count == 1 {
-                "1 card uses the deleted options and will lose its value. This cannot be undone."
-                    .to_owned()
-            } else {
-                format!(
-                    "{card_count} cards use the deleted options and will lose their value. This \
-                     cannot be undone."
-                )
-            };
+            let question = &confirm.delete_options;
 
-            Some(("Delete options?", message))
+            Some((&question.title, question.message.with_count(card_count)))
         }
     }
 }
@@ -3914,6 +3885,54 @@ mod tests {
             Some(&PropertyValue::Choice(1))
         );
         assert!(!app.dirty);
+    }
+
+    #[test]
+    fn the_question_about_a_deletion_names_what_is_deleted() {
+        let mut lists = ListManager::new();
+        let list_id = lists.add("Home").unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let column_id = list.add_column("Done").unwrap();
+        let card_id = list.add_card(column_id, "Paint").unwrap();
+        let property_id = list
+            .add_property("Estimate", PropertyKind::Number, &[])
+            .unwrap();
+        let cases = [
+            (
+                PendingAction::DeleteList(list_id),
+                "Delete list?",
+                "“Home” and all its cards will be deleted. This cannot be undone.",
+            ),
+            (
+                PendingAction::DeleteColumn { list_id, column_id },
+                "Delete column?",
+                "“Done” and all its cards will be deleted. This cannot be undone.",
+            ),
+            (
+                PendingAction::DeleteCard {
+                    list_id,
+                    column_id,
+                    card_id,
+                },
+                "Delete card?",
+                "“Paint” will be deleted. This cannot be undone.",
+            ),
+            (
+                PendingAction::DeleteProperty {
+                    list_id,
+                    property_id,
+                },
+                "Delete property?",
+                "“Estimate” and its values on all cards will be deleted. This cannot be undone.",
+            ),
+        ];
+
+        for (action, title, message) in cases {
+            assert_eq!(
+                confirmation_text(&lists, &action),
+                Some((title, message.to_owned()))
+            );
+        }
     }
 
     #[test]
