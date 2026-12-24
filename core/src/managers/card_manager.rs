@@ -104,6 +104,15 @@ impl CardManager {
         self.cards.get(&id)
     }
 
+    pub(crate) fn get_mut_by_id(&mut self, id: u16) -> Option<&mut Card> {
+        self.cards.get_mut(&id)
+    }
+
+    /// Returns all cards in no particular order, to change each of them.
+    pub(crate) fn get_all_mut(&mut self) -> impl Iterator<Item = &mut Card> {
+        self.cards.values_mut()
+    }
+
     pub(crate) fn get_by_name(&self, name: &str) -> Vec<&Card> {
         let mut matching_cards = Vec::new();
 

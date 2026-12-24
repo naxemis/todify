@@ -6,8 +6,8 @@
 
 use std::borrow::Borrow;
 
-use iced::Element;
 use iced::widget::pick_list;
+use iced::{Element, Length};
 
 use crate::style::{self, Palette};
 
@@ -17,20 +17,22 @@ use crate::style::{self, Palette};
 const PADDING_Y: f32 = (style::ROW_HEIGHT - style::FONT_SIZE_BODY * style::LINE_HEIGHT) / 2.0;
 
 /// A field with `selected` and, when open, a menu with `options` in their order.
-/// A click on an option emits `on_select` with it, also when it is the selected
-/// one. The label of an option is its `to_string`.
+/// The field and the menu are `width` wide. A click on an option emits
+/// `on_select` with it, also when it is the selected one. The label of an option
+/// is its `to_string`.
 pub(crate) fn view<'a, T, Message>(
     palette: Palette,
     options: impl Borrow<[T]> + 'a,
     selected: Option<T>,
     on_select: impl Fn(T) -> Message + 'a,
+    width: impl Into<Length>,
 ) -> Element<'a, Message>
 where
     T: ToString + PartialEq + Clone + 'a,
     Message: Clone + 'a,
 {
     pick_list(options, selected, on_select)
-        .width(style::DROPDOWN_WIDTH)
+        .width(width)
         .padding([PADDING_Y, style::ROW_PADDING_X])
         .text_size(style::FONT_SIZE_BODY)
         // Without a size the arrow takes the default text size of Iced.

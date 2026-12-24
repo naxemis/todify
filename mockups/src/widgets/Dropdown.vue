@@ -3,7 +3,9 @@
   selected label and an arrow; the menu with the options appears below it.
   Receives `options` (`{ id, label }` items, in display order), `selectedId`
   (id of the selected option, or null), `placeholder` (shown when nothing is
-  selected) and `open` (whether the menu is shown). Holds no state of its own.
+  selected) and `open` (whether the menu is shown). Receives `fill` (default
+  false): when true, the field and the menu take the width of the parent instead
+  of `--dropdown-width`. Holds no state of its own.
   Emits `select` with the id of the clicked menu option; the parent decides
   what is selected. Clicking the field emits nothing.
   In Iced the `pick_list` keeps the open state itself and the app only gets
@@ -34,13 +36,15 @@ defineProps({
   placeholder: { type: String, default: 'Select…' },
   /** Preview only: whether the menu is shown. */
   open: { type: Boolean, default: false },
+  /** Take the width of the parent instead of `--dropdown-width`. */
+  fill: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['select']);
 </script>
 
 <template>
-  <div class="dropdown">
+  <div class="dropdown" :class="{ fill }">
     <div class="field" :class="{ open }">
       <span v-if="selectedId !== null" class="value">
         {{ options.find((option) => option.id === selectedId)?.label }}
@@ -66,6 +70,11 @@ const emit = defineEmits(['select']);
 .dropdown {
   position: relative;
   width: var(--dropdown-width);
+}
+
+/* Counterpart of width(Length::Fill) in Iced. */
+.dropdown.fill {
+  width: 100%;
 }
 
 .field {

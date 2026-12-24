@@ -6,9 +6,13 @@ use serde::{Deserialize, Serialize};
 use crate::errors::card_error::CardError;
 use crate::errors::card_move_error::CardMoveError;
 use crate::errors::column_error::ColumnError;
+use crate::errors::property_error::PropertyError;
 use crate::managers::column_manager::ColumnManager;
+use crate::managers::property_manager::PropertyManager;
 use crate::models::card::Card;
 use crate::models::column::Column;
+use crate::models::property::{OptionDraft, Property, PropertyKind};
+use crate::models::property_value::PropertyValue;
 
 /// A to-do list identified by a numeric ID and a name.
 #[derive(Serialize, Deserialize, Clone)]
@@ -16,6 +20,8 @@ pub struct List {
     id: u16,
     name: String,
     column_manager: ColumnManager,
+    #[serde(default, skip_serializing_if = "PropertyManager::is_unused")]
+    property_manager: PropertyManager,
 }
 
 impl List {
@@ -25,6 +31,7 @@ impl List {
             id,
             name,
             column_manager: ColumnManager::new(),
+            property_manager: PropertyManager::new(),
         }
     }
 
@@ -108,6 +115,143 @@ impl List {
         self.column_manager.move_to(id, new_place)
     }
 
+    /// Adds a property to the list and returns its generated ID.
+    ///
+    /// Leading and trailing whitespace is removed from the names. For
+    /// [`PropertyKind::Choice`], `options` must hold at least one draft, none with an
+    /// ID. For the other kinds it must be empty.
+    ///
+    /// Returns [`PropertyError::EmptyName`], [`PropertyError::EmptyOptionName`],
+    /// [`PropertyError::NoOptions`], [`PropertyError::UnexpectedOptions`],
+    /// [`PropertyError::UnknownOptionId`], [`PropertyError::PropertyIdLimitReached`],
+    /// or [`PropertyError::OptionIdLimitReached`].
+    pub fn add_property(
+        &mut self,
+        name: &str,
+        kind: PropertyKind,
+        options: &[OptionDraft],
+    ) -> Result<u16, PropertyError> {
+        self.property_manager.add(name, kind, options)
+    }
+
+    /// Replaces the name and all the options of a property. Its kind cannot change.
+    ///
+    /// Leading and trailing whitespace is removed from the names. The options take the
+    /// order of `options`. A draft with an ID keeps that ID, a draft without one gets a
+    /// new ID, and an option that no draft names is removed. Cards with a removed
+    /// option lose their value of this property.
+    ///
+    /// Nothing changes when an error is returned:
+    /// [`PropertyError::PropertyNotFound`], [`PropertyError::EmptyName`],
+    /// [`PropertyError::EmptyOptionName`], [`PropertyError::NoOptions`],
+    /// [`PropertyError::UnexpectedOptions`], [`PropertyError::UnknownOptionId`],
+    /// [`PropertyError::DuplicateOptionId`], or [`PropertyError::OptionIdLimitReached`].
+    pub fn update_property(
+        &mut self,
+        id: u16,
+        name: &str,
+        options: &[OptionDraft],
+    ) -> Result<(), PropertyError> {
+        self.property_manager.update(id, name, options)?;
+        // The options that stay are the ones a draft names. New options got IDs that
+        // no card has.
+        self.clear_values_if(id, |value| {
+            matches!(value, PropertyValue::Choice(option_id)
+                if !options.iter().any(|draft| draft.id == Some(*option_id)))
+        });
+
+        Ok(())
+    }
+
+    /// Removes the property with the given ID, along with its values on all cards.
+    ///
+    /// Returns the removed property, or [`PropertyError::PropertyNotFound`] if no
+    /// property has that ID.
+    pub fn remove_property(&mut self, id: u16) -> Result<Property, PropertyError> {
+        let property = self
+            .property_manager
+            .remove(id)
+            .ok_or(PropertyError::PropertyNotFound)?;
+        self.clear_values_if(id, |_| true);
+
+        Ok(property)
+    }
+
+    /// Finds a property by its ID.
+    ///
+    /// Returns `None` if no property has that ID.
+    pub fn get_property_by_id(&self, id: u16) -> Option<&Property> {
+        self.property_manager.get_by_id(id)
+    }
+
+    /// Returns all properties, in the order they were added.
+    pub fn get_all_properties(&self) -> Vec<&Property> {
+        self.property_manager.get_all()
+    }
+
+    /// Sets a card's value of a property, or clears it when `value` is `None`.
+    ///
+    /// [`PropertyValue::Bool`] with `false` clears it too, so that an unchecked box and
+    /// one that was never checked are saved the same way.
+    ///
+    /// Nothing changes when an error is returned:
+    /// [`PropertyError::PropertyNotFound`], [`PropertyError::WrongKind`] if the value
+    /// does not fit the kind of the property, [`PropertyError::UnknownOptionId`], or
+    /// [`PropertyError::CardNotFound`] if the column or card does not exist.
+    pub fn set_card_value(
+        &mut self,
+        column_id: u8,
+        card_id: u16,
+        property_id: u16,
+        value: Option<PropertyValue>,
+    ) -> Result<(), PropertyError> {
+        self.property_manager
+            .check_value(property_id, value.as_ref())?;
+        // After the check, so `false` for another kind of property is still an error.
+        let value = value.filter(|value| *value != PropertyValue::Bool(false));
+        self.get_column_by_id_mut(column_id)
+            .and_then(|column| column.get_card_by_id_mut(card_id))
+            .ok_or(PropertyError::CardNotFound)?
+            .set_value(property_id, value);
+
+        Ok(())
+    }
+
+    /// Returns how many cards, in all columns, have the given option as their value of
+    /// the property.
+    pub fn count_cards_with_option(&self, property_id: u16, option_id: u16) -> usize {
+        let value = PropertyValue::Choice(option_id);
+
+        self.get_all_columns()
+            .into_iter()
+            .flat_map(|column| column.get_all_cards())
+            .filter(|card| card.get_value(property_id) == Some(&value))
+            .count()
+    }
+
+    /// Clears the value of a property on every card where `should_clear` returns `true`
+    /// for it.
+    fn clear_values_if(&mut self, property_id: u16, should_clear: impl Fn(&PropertyValue) -> bool) {
+        // Collected first, because the columns cannot stay borrowed while they change.
+        let column_ids: Vec<u8> = self
+            .get_all_columns()
+            .iter()
+            .map(|column| column.get_id())
+            .collect();
+
+        for column_id in column_ids {
+            let Some(column) = self.get_column_by_id_mut(column_id) else {
+                continue;
+            };
+
+            for card in column.get_all_cards_mut() {
+                if card.get_value(property_id).is_some_and(&should_clear) {
+                    card.set_value(property_id, None);
+                }
+            }
+        }
+    }
+
     /// Adds a new card to the end of the given column and returns its ID.
     ///
     /// Returns [`CardError::CardNotFound`] if no column has `column_id`.
@@ -188,8 +332,8 @@ impl List {
 
     /// Moves a card from one column to another.
     ///
-    /// The card keeps its name and description. Its position is updated to
-    /// `target_place` in the target column.
+    /// The card keeps its name, description, and property values. Its position is
+    /// updated to `target_place` in the target column.
     ///
     /// Returns the card's ID after the move. A card moved to another column
     /// gets a new ID there; a card moved within its column keeps its ID.
@@ -253,6 +397,7 @@ impl List {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::property_value::Priority;
 
     #[test]
     fn rename() {
@@ -260,6 +405,259 @@ mod tests {
         list.rename("B");
 
         assert_eq!(list.get_name(), "B");
+    }
+
+    #[test]
+    fn property_operations() {
+        let mut list = List::new(1, String::from("List"));
+
+        let id = list.add_property("Notes", PropertyKind::Text, &[]).unwrap();
+        list.update_property(id, " Comments ", &[]).unwrap();
+
+        assert_eq!(list.get_property_by_id(id).unwrap().get_name(), "Comments");
+        assert_eq!(list.get_all_properties().len(), 1);
+        assert!(list.remove_property(id).is_ok());
+        assert!(list.get_property_by_id(id).is_none());
+        assert_eq!(
+            list.remove_property(id),
+            Err(PropertyError::PropertyNotFound)
+        );
+    }
+
+    /// A list with two columns and one card in each.
+    fn list_with_two_cards() -> (List, [(u8, u16); 2]) {
+        let mut list = List::new(1, String::from("List"));
+        let cards = ["First", "Second"].map(|name| {
+            let column_id = list.add_column(name).unwrap();
+            let card_id = list.add_card(column_id, name).unwrap();
+            (column_id, card_id)
+        });
+
+        (list, cards)
+    }
+
+    /// Adds a choice property with the options `Open` (ID 0) and `Done` (ID 1).
+    fn add_status(list: &mut List) -> u16 {
+        let options = ["Open", "Done"].map(|name| OptionDraft {
+            id: None,
+            name: name.to_owned(),
+        });
+
+        list.add_property("Status", PropertyKind::Choice, &options)
+            .unwrap()
+    }
+
+    fn value_of(list: &List, (column_id, card_id): (u8, u16), id: u16) -> Option<&PropertyValue> {
+        list.get_card_by_id(column_id, card_id)
+            .unwrap()
+            .get_value(id)
+    }
+
+    #[test]
+    fn set_card_value_of_every_kind() {
+        let (mut list, [card, other_card]) = list_with_two_cards();
+        let date = PropertyValue::parse(PropertyKind::Date, "2026-12-31")
+            .unwrap()
+            .unwrap();
+        let values = [
+            (PropertyKind::Text, PropertyValue::Text(String::from("A"))),
+            (PropertyKind::Number, PropertyValue::Number(3)),
+            (PropertyKind::Date, date),
+            (
+                PropertyKind::Priority,
+                PropertyValue::Priority(Priority::High),
+            ),
+            (PropertyKind::Bool, PropertyValue::Bool(true)),
+        ];
+        let mut expected = Vec::new();
+        for (kind, value) in values {
+            let id = list.add_property("Name", kind, &[]).unwrap();
+            expected.push((id, value));
+        }
+        expected.push((add_status(&mut list), PropertyValue::Choice(1)));
+
+        for (id, value) in &expected {
+            list.set_card_value(card.0, card.1, *id, Some(value.clone()))
+                .unwrap();
+        }
+
+        for (id, value) in &expected {
+            assert_eq!(value_of(&list, card, *id), Some(value));
+            assert_eq!(value_of(&list, other_card, *id), None);
+        }
+    }
+
+    #[test]
+    fn set_card_value_without_value_clears_it() {
+        let (mut list, [card, _]) = list_with_two_cards();
+        let id = add_status(&mut list);
+        list.set_card_value(card.0, card.1, id, Some(PropertyValue::Choice(0)))
+            .unwrap();
+
+        list.set_card_value(card.0, card.1, id, None).unwrap();
+
+        assert_eq!(value_of(&list, card, id), None);
+    }
+
+    #[test]
+    fn unchecking_a_box_leaves_no_value() {
+        let (mut list, [card, other_card]) = list_with_two_cards();
+        let id = list.add_property("Paid", PropertyKind::Bool, &[]).unwrap();
+        list.set_card_value(card.0, card.1, id, Some(PropertyValue::Bool(true)))
+            .unwrap();
+
+        for (column_id, card_id) in [card, other_card] {
+            list.set_card_value(column_id, card_id, id, Some(PropertyValue::Bool(false)))
+                .unwrap();
+        }
+
+        assert_eq!(value_of(&list, card, id), None);
+        assert_eq!(value_of(&list, other_card, id), None);
+    }
+
+    #[test]
+    fn a_rejected_card_value_changes_nothing() {
+        let (mut list, [card, _]) = list_with_two_cards();
+        let id = add_status(&mut list);
+        list.set_card_value(card.0, card.1, id, Some(PropertyValue::Choice(0)))
+            .unwrap();
+
+        let cases = [
+            (card, id, PropertyValue::Number(1), PropertyError::WrongKind),
+            (
+                card,
+                id,
+                PropertyValue::Bool(false),
+                PropertyError::WrongKind,
+            ),
+            (
+                card,
+                id,
+                PropertyValue::Choice(9),
+                PropertyError::UnknownOptionId,
+            ),
+            (
+                card,
+                id + 1,
+                PropertyValue::Choice(1),
+                PropertyError::PropertyNotFound,
+            ),
+            (
+                (card.0, card.1 + 1),
+                id,
+                PropertyValue::Choice(1),
+                PropertyError::CardNotFound,
+            ),
+        ];
+        for ((column_id, card_id), property_id, value, error) in cases {
+            let result = list.set_card_value(column_id, card_id, property_id, Some(value));
+
+            assert_eq!(result, Err(error));
+        }
+
+        assert_eq!(value_of(&list, card, id), Some(&PropertyValue::Choice(0)));
+    }
+
+    #[test]
+    fn remove_property_clears_its_values_in_all_columns() {
+        let (mut list, cards) = list_with_two_cards();
+        let status = add_status(&mut list);
+        let number = list
+            .add_property("Number", PropertyKind::Number, &[])
+            .unwrap();
+        for (column_id, card_id) in cards {
+            list.set_card_value(column_id, card_id, status, Some(PropertyValue::Choice(0)))
+                .unwrap();
+            list.set_card_value(column_id, card_id, number, Some(PropertyValue::Number(1)))
+                .unwrap();
+        }
+
+        list.remove_property(status).unwrap();
+
+        for card in cards {
+            assert_eq!(value_of(&list, card, status), None);
+            assert_eq!(
+                value_of(&list, card, number),
+                Some(&PropertyValue::Number(1))
+            );
+        }
+    }
+
+    #[test]
+    fn update_property_clears_only_the_values_of_removed_options() {
+        let (mut list, [open_card, done_card]) = list_with_two_cards();
+        let id = add_status(&mut list);
+        for ((column_id, card_id), option_id) in [(open_card, 0), (done_card, 1)] {
+            list.set_card_value(
+                column_id,
+                card_id,
+                id,
+                Some(PropertyValue::Choice(option_id)),
+            )
+            .unwrap();
+        }
+        let kept = OptionDraft {
+            id: Some(1),
+            name: String::from("Closed"),
+        };
+
+        list.update_property(id, "State", &[kept]).unwrap();
+
+        assert_eq!(value_of(&list, open_card, id), None);
+        assert_eq!(
+            value_of(&list, done_card, id),
+            Some(&PropertyValue::Choice(1))
+        );
+    }
+
+    #[test]
+    fn a_rejected_property_update_keeps_the_values() {
+        let (mut list, [card, _]) = list_with_two_cards();
+        let id = add_status(&mut list);
+        list.set_card_value(card.0, card.1, id, Some(PropertyValue::Choice(0)))
+            .unwrap();
+
+        let result = list.update_property(id, "State", &[]);
+
+        assert_eq!(result, Err(PropertyError::NoOptions));
+        assert_eq!(value_of(&list, card, id), Some(&PropertyValue::Choice(0)));
+    }
+
+    #[test]
+    fn count_cards_with_option() {
+        let (mut list, cards) = list_with_two_cards();
+        let id = add_status(&mut list);
+        for (column_id, card_id) in cards {
+            list.set_card_value(column_id, card_id, id, Some(PropertyValue::Choice(1)))
+                .unwrap();
+        }
+
+        assert_eq!(list.count_cards_with_option(id, 1), 2);
+        assert_eq!(list.count_cards_with_option(id, 0), 0);
+        assert_eq!(list.count_cards_with_option(id + 1, 1), 0);
+    }
+
+    #[test]
+    fn move_card_to_column_keeps_values() {
+        let (mut list, [(source_column_id, card_id), (target_column_id, _)]) =
+            list_with_two_cards();
+        let id = add_status(&mut list);
+        list.set_card_value(
+            source_column_id,
+            card_id,
+            id,
+            Some(PropertyValue::Choice(1)),
+        )
+        .unwrap();
+
+        let new_card_id = list
+            .move_card_to_column(source_column_id, card_id, target_column_id, 0)
+            .unwrap();
+
+        assert_eq!(
+            value_of(&list, (target_column_id, new_card_id), id),
+            Some(&PropertyValue::Choice(1))
+        );
     }
 
     #[test]

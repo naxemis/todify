@@ -2,9 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/card-properties (mockups first)
-// todo(core/models/card): Add card properties, and decide whether they need a new format version.
-
 // Branch: feat/card-sorting (mockups first)
 // todo(core): Sort cards by their properties.
 

@@ -1,6 +1,10 @@
 <!--
   Table widget: a kanban board of one list. Columns sit side by side, each
-  with its name, its cards and an "Add card" button under the last card.
+  with its name, its cards and an "Add card" button under the last card. A
+  card shows its name, its description when it has one, and one line
+  `Name: value` for every filled-in property, in the order of the list's
+  properties; `Name:` is semibold and the value is not. A checked 'bool'
+  property reads `Name: Yes`; an unchecked one has no line.
   After the last column, where the next column would be, stands an "Add
   column" button in a box shaped like a column (same width, padding, radius
   and background). Both buttons are the shared Button widget (secondary
@@ -40,13 +44,17 @@
   outside the scrolling area of the cards, so "Add card" stays visible below
   many cards.
   Edge cases: a list without columns shows only the "Add column" box; a
-  column without cards shows only its name and "Add card"; long column and
-  card names wrap, also inside a word, instead of widening the column; a right
-  click on "Add column", "Add card" or the empty background of a column emits
-  nothing. In read-only mode a list without columns shows an empty board, and a
-  column without cards shows only its name. A `drag` whose ids match no column
+  column without cards shows only its name and "Add card"; long column names,
+  card names and property lines wrap, also inside a word, instead of widening
+  the column; a property without a value, or with an option the property does
+  not have, gets no line; a right click on "Add column", "Add card" or the
+  empty background of a column emits nothing. In read-only mode a list without
+  columns shows an empty board, and a column without cards shows only its
+  name. A `drag` whose ids match no column
   or card changes nothing, neither the order nor the colors; a card dragged into
   a column without cards stands alone above "Add card".
+  Note for the GUI: a property line is one paragraph with two weights, so it
+  wraps as one text; in Iced that is `rich_text` with two spans.
   Counterpart in the GUI: gui/src/widgets/table.rs.
 -->
 
@@ -160,6 +168,20 @@ const previewCards = computed(() => {
   return cards;
 });
 
+/** Name and value of each property line of a card, in the order of the list's properties. */
+function propertyLines(card) {
+  return props.list.properties.flatMap((property) => {
+    const value = card.values.find((entry) => entry.propertyId === property.id)?.value;
+    let text = value;
+    if (property.kind === 'choice') {
+      text = property.options.find((option) => option.id === value)?.name;
+    } else if (property.kind === 'bool') {
+      text = value === true ? 'Yes' : undefined;
+    }
+    return text === undefined ? [] : [{ id: property.id, name: property.name, value: text }];
+  });
+}
+
 /** True for the dragged card; compares objects, because card ids repeat between columns. */
 function isDraggedCard(card) {
   return card === draggedCard.value;
@@ -200,6 +222,9 @@ function cardKey(column, card) {
         >
           <div class="card-name">{{ card.name }}</div>
           <div v-if="card.description !== ''" class="card-description">{{ card.description }}</div>
+          <div v-for="line in propertyLines(card)" :key="line.id" class="card-property">
+            <span class="card-property-name">{{ line.name }}:</span> {{ line.value }}
+          </div>
         </div>
       </div>
       <Button v-if="!readOnly" class="add" variant="secondary" fill @click="emit('add-card', column.id)">Add card</Button>
@@ -272,10 +297,16 @@ function cardKey(column, card) {
   color: var(--color-text);
 }
 
-.card-description {
+.card-description,
+.card-property {
   overflow-wrap: anywhere;
   font-size: var(--font-size-caption);
   color: var(--color-text-secondary);
+}
+
+/* Tells the name from the value, and the line from the description. */
+.card-property-name {
+  font-weight: var(--font-weight-semibold);
 }
 
 /* "Add card" and "Add column": keep their full height when the cards fill the column. */
@@ -297,9 +328,11 @@ function cardKey(column, card) {
 .column.source .column-name,
 .column.source .card-name,
 .column.source .card-description,
+.column.source .card-property,
 .column.source .add,
 .card.source .card-name,
-.card.source .card-description {
+.card.source .card-description,
+.card.source .card-property {
   color: var(--color-drag-source-text);
 }
 </style>

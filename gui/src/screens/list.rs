@@ -2,8 +2,9 @@
 // AGPL 3.0
 
 //! The List screen, from `mockups/src/screens/List.vue`: the name of the
-//! selected list above its board. In read-only mode the "Read-only" label stands
-//! to the right of the name, and the board has no add buttons.
+//! selected list above its board. To the right of the name is "Properties". In
+//! read-only mode the "Read-only" label stands there instead, and the board has
+//! no add buttons.
 
 use iced::widget::{column, container, row, text};
 use iced::{Element, Length, alignment, padding};
@@ -13,7 +14,7 @@ use todify_core::models::list::List;
 use crate::app::{Drag, Message};
 use crate::screens::{read_only_label, sidebar_layout};
 use crate::style::{self, Palette};
-use crate::widgets::table;
+use crate::widgets::{button, table};
 
 /// The selected list, or an empty state when nothing is selected or the id
 /// matches no list. The empty state looks the same with `read_only`.
@@ -47,9 +48,9 @@ fn list_content<'a>(
     .into()
 }
 
-/// The list name on one line, clipped without an ellipsis, with `read_only`
-/// before the "Read-only" label. The bottom padding is missing on purpose, see
-/// `list_content`.
+/// The list name on one line, clipped without an ellipsis, before "Properties"
+/// or, with `read_only`, before the "Read-only" label. The bottom padding is
+/// missing on purpose, see `list_content`.
 fn header<'a>(palette: Palette, list: &'a List, read_only: bool) -> Element<'a, Message> {
     let name = text(list.get_name())
         .size(style::FONT_SIZE_SCREEN_TITLE)
@@ -59,14 +60,20 @@ fn header<'a>(palette: Palette, list: &'a List, read_only: bool) -> Element<'a, 
     // The clip is on the inner container, so a long name ends before the padding.
     let clipped = container(name).width(Length::Fill).clip(true);
 
-    let line: Element<'a, Message> = if read_only {
-        row![clipped, read_only_label(palette)]
-            .spacing(style::SCREEN_HEADER_ITEM_GAP)
-            .align_y(alignment::Vertical::Center)
-            .into()
+    let item = if read_only {
+        read_only_label(palette)
     } else {
-        clipped.into()
+        // Compact, so it does not make the header taller than the name.
+        button::compact(
+            palette,
+            "Properties",
+            Message::PropertiesRequested(list.get_id()),
+        )
     };
+
+    let line = row![clipped, item]
+        .spacing(style::SCREEN_HEADER_ITEM_GAP)
+        .align_y(alignment::Vertical::Center);
 
     container(line)
         .padding(

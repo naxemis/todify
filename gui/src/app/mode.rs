@@ -47,10 +47,23 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::DeleteListRequested(_)
         | Message::DeleteColumnRequested(..)
         | Message::DeleteCardRequested(..)
+        | Message::PropertiesRequested(_)
+        | Message::CreatePropertyRequested
+        | Message::EditPropertyRequested(_)
+        | Message::DeletePropertyRequested(_)
+        | Message::PropertyNameChanged(_)
+        | Message::PropertyKindSelected(_)
+        | Message::PropertyOptionAdded
+        | Message::PropertyOptionNameChanged(..)
+        | Message::PropertyOptionMovedUp(_)
+        | Message::PropertyOptionMovedDown(_)
+        | Message::PropertyOptionRemoved(_)
+        | Message::PropertyFormSubmitted
         | Message::ListNameChanged(_)
         | Message::ColumnNameChanged(_)
         | Message::CardNameChanged(_)
         | Message::CardDescriptionEdited(_)
+        | Message::CardPropertyChanged(..)
         | Message::ListFormSubmitted
         | Message::ColumnFormSubmitted
         | Message::CardFormSubmitted
@@ -87,6 +100,8 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::ListFormCancelled
         | Message::ColumnFormCancelled
         | Message::CardFormCancelled
+        | Message::PropertiesClosed
+        | Message::PropertyFormCancelled
         | Message::PendingActionCancelled
         | Message::DropPlaceHovered(..)
         | Message::DropPlaceLeft
@@ -100,9 +115,11 @@ fn allowed_in_read_only(message: &Message) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::FieldValue;
     use crate::style::ThemeId;
     use iced::widget::text_editor;
     use todify_core::helpers::load_outcome::LoadOutcome;
+    use todify_core::models::property::PropertyKind;
 
     /// Every message that read-only mode stops.
     fn blocked_messages() -> Vec<Message> {
@@ -119,10 +136,23 @@ mod tests {
             Message::DeleteListRequested(1),
             Message::DeleteColumnRequested(1, 1),
             Message::DeleteCardRequested(1, 1, 1),
+            Message::PropertiesRequested(1),
+            Message::CreatePropertyRequested,
+            Message::EditPropertyRequested(1),
+            Message::DeletePropertyRequested(1),
+            Message::PropertyNameChanged("Name".to_owned()),
+            Message::PropertyKindSelected(PropertyKind::Date),
+            Message::PropertyOptionAdded,
+            Message::PropertyOptionNameChanged(0, "Name".to_owned()),
+            Message::PropertyOptionMovedUp(1),
+            Message::PropertyOptionMovedDown(0),
+            Message::PropertyOptionRemoved(0),
+            Message::PropertyFormSubmitted,
             Message::ListNameChanged("Name".to_owned()),
             Message::ColumnNameChanged("Name".to_owned()),
             Message::CardNameChanged("Name".to_owned()),
             Message::CardDescriptionEdited(text_editor::Action::SelectAll),
+            Message::CardPropertyChanged(0, FieldValue::Checked(true)),
             Message::ListFormSubmitted,
             Message::ColumnFormSubmitted,
             Message::CardFormSubmitted,
@@ -153,6 +183,8 @@ mod tests {
             Message::ListSelected(1),
             Message::HomeOpened,
             Message::SettingsClosed,
+            Message::PropertiesClosed,
+            Message::PropertyFormCancelled,
             Message::ThemeSelected(ThemeId::Light),
             Message::RefreshRequested,
             Message::AutoRefreshDue,

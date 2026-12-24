@@ -70,8 +70,8 @@ impl Column {
     /// Inserts an existing card at `target_place`.
     ///
     /// Cards at or after the target position are shifted one place to the
-    /// right. The inserted card keeps its name and description, but gets a new
-    /// ID in this column.
+    /// right. The inserted card keeps its name, description, and property values,
+    /// but gets a new ID in this column.
     ///
     /// Returns the new card ID, or a [`CardMoveError`] if the position is
     /// invalid or no more card IDs or positions are available.
@@ -96,6 +96,14 @@ impl Column {
     /// Returns `None` if no card has the given ID.
     pub fn get_card_by_id(&self, id: u16) -> Option<&Card> {
         self.card_manager.get_by_id(id)
+    }
+
+    pub(crate) fn get_card_by_id_mut(&mut self, id: u16) -> Option<&mut Card> {
+        self.card_manager.get_mut_by_id(id)
+    }
+
+    pub(crate) fn get_all_cards_mut(&mut self) -> impl Iterator<Item = &mut Card> {
+        self.card_manager.get_all_mut()
     }
 
     /// Finds all cards whose names exactly match `name`.

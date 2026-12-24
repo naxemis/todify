@@ -7,7 +7,8 @@
   rejected by the validator). Holds no state of its own. Emits `choose` with
   the `id` of the clicked button and nothing else.
   Edge cases: the title and the content wrap, including long words without
-  spaces, and the dialog never scrolls. The button row is aligned to the right
+  spaces. Content taller than `--dialog-body-max-height` scrolls vertically;
+  the title and the button row stay in place. The button row is aligned to the right
   and keeps the order given by the caller; the frame does not reorder it.
   By convention the main action comes last, unless the caller puts a
   destructive choice at the far right edge.
@@ -76,6 +77,9 @@ const emit = defineEmits(['choose']);
 }
 
 .body {
+  max-height: var(--dialog-body-max-height);
+  overflow-x: hidden;
+  overflow-y: auto;
   font-size: var(--font-size-body);
   color: var(--color-text);
   overflow-wrap: anywhere;

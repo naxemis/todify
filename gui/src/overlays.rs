@@ -5,5 +5,7 @@ pub(crate) mod context_menu;
 pub(crate) mod dialog;
 pub(crate) mod error;
 pub(crate) mod list_name;
+pub(crate) mod properties;
+pub(crate) mod property_form;
 pub(crate) mod toast;
 pub(crate) mod unsaved_changes;

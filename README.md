@@ -40,7 +40,7 @@ The author chose the color palettes and decided how each part should look and be
 ### Full Release
 
 - [ ] Import and export lists to and from the user's desktop
-- [ ] Add, delete, and rename card properties (e.g. deadline date, priority, etc.)
+- [x] Add, delete, and rename card properties (e.g. deadline date, priority, etc.)
 - [ ] Sort cards by their properties
 - [x] Welcome screen
 - [x] Settings screen and user preferences

@@ -23,6 +23,7 @@
 //! hovered one, and a disabled widget looks like an active one.
 
 pub mod button;
+pub mod checkbox;
 pub mod container;
 pub mod context_menu;
 pub mod dropdown;
@@ -81,6 +82,10 @@ pub const DROPDOWN_WIDTH: f32 = 200.0;
 // Not `expect`: the token test uses it, so in the tests it is not dead.
 #[allow(dead_code, reason = "`pick_list` of Iced has no setting for this gap")]
 pub const DROPDOWN_HANDLE_GAP: f32 = 8.0;
+/// Side of the checkbox square.
+pub const CHECKBOX_SIZE: f32 = 16.0;
+/// Between the checkbox square and its label.
+pub const CHECKBOX_GAP: f32 = 8.0;
 /// Width of the context menu.
 pub const CONTEXT_MENU_WIDTH: f32 = 160.0;
 /// Inside the context menu.
@@ -90,6 +95,10 @@ pub const DIALOG_WIDTH: f32 = 360.0;
 pub const DIALOG_PADDING: f32 = 16.0;
 /// Between title, body and button row, and between the fields in the body.
 pub const DIALOG_GAP: f32 = 12.0;
+/// Taller dialog content scrolls; the title and the buttons stay.
+pub const DIALOG_BODY_MAX_HEIGHT: f32 = 320.0;
+/// Between a field and its label above or its error message below.
+pub const FIELD_LABEL_GAP: f32 = 4.0;
 /// Between the "More details" switch and the detail, in the error dialog and the toast.
 pub const DETAILS_GAP: f32 = 4.0;
 /// Multi-line text field, e.g. the card description; fixed, the text scrolls inside.
@@ -119,6 +128,7 @@ pub const BUTTON_RADIUS: f32 = 6.0;
 pub const DROPDOWN_RADIUS: f32 = 6.0;
 /// Text field, e.g. the list name.
 pub const TEXT_FIELD_RADIUS: f32 = 6.0;
+pub const CHECKBOX_RADIUS: f32 = 4.0;
 pub const CONTEXT_MENU_RADIUS: f32 = 6.0;
 /// Sidebar and table rows.
 pub const ROW_RADIUS: f32 = 4.0;
@@ -657,11 +667,15 @@ mod tests {
             ("--button-gap", Number(BUTTON_GAP)),
             ("--dropdown-width", Number(DROPDOWN_WIDTH)),
             ("--dropdown-handle-gap", Number(DROPDOWN_HANDLE_GAP)),
+            ("--checkbox-size", Number(CHECKBOX_SIZE)),
+            ("--checkbox-gap", Number(CHECKBOX_GAP)),
             ("--context-menu-width", Number(CONTEXT_MENU_WIDTH)),
             ("--context-menu-padding", Number(CONTEXT_MENU_PADDING)),
             ("--dialog-width", Number(DIALOG_WIDTH)),
             ("--dialog-padding", Number(DIALOG_PADDING)),
             ("--dialog-gap", Number(DIALOG_GAP)),
+            ("--dialog-body-max-height", Number(DIALOG_BODY_MAX_HEIGHT)),
+            ("--field-label-gap", Number(FIELD_LABEL_GAP)),
             ("--details-gap", Number(DETAILS_GAP)),
             ("--text-area-height", Number(TEXT_AREA_HEIGHT)),
             ("--text-area-padding-y", Number(TEXT_AREA_PADDING_Y)),
@@ -676,6 +690,7 @@ mod tests {
             ("--button-radius", Number(BUTTON_RADIUS)),
             ("--dropdown-radius", Number(DROPDOWN_RADIUS)),
             ("--text-field-radius", Number(TEXT_FIELD_RADIUS)),
+            ("--checkbox-radius", Number(CHECKBOX_RADIUS)),
             ("--context-menu-radius", Number(CONTEXT_MENU_RADIUS)),
             ("--row-radius", Number(ROW_RADIUS)),
             ("--board-column-radius", Number(BOARD_COLUMN_RADIUS)),

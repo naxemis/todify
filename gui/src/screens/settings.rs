@@ -39,7 +39,13 @@ pub(crate) fn view<'a>(
     .spacing(style::BUTTON_GAP)
     .align_y(alignment::Vertical::Center);
 
-    let theme_dropdown = dropdown::view(palette, ThemeId::ALL, Some(theme), Message::ThemeSelected);
+    let theme_dropdown = dropdown::view(
+        palette,
+        ThemeId::ALL,
+        Some(theme),
+        Message::ThemeSelected,
+        style::DROPDOWN_WIDTH,
+    );
     let mut sections =
         column![section(palette, "Theme", theme_dropdown)].spacing(style::SETTINGS_SECTION_GAP);
 

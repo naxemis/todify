@@ -92,11 +92,15 @@
   --button-gap: 8px; /* between buttons in a row */
   --dropdown-width: 200px; /* width of the dropdown field and its menu */
   --dropdown-handle-gap: 8px; /* between the dropdown value and its arrow */
+  --checkbox-size: 16px; /* side of the checkbox square */
+  --checkbox-gap: 8px; /* between the checkbox square and its label */
   --context-menu-width: 160px; /* width of the context menu */
   --context-menu-padding: 4px; /* inside the context menu */
   --dialog-width: 360px;
   --dialog-padding: 16px; /* inside the dialog */
   --dialog-gap: 12px; /* between title, body and button row, and between the fields in the body */
+  --dialog-body-max-height: 320px; /* taller dialog content scrolls; the title and the buttons stay */
+  --field-label-gap: 4px; /* between a field and its label above or its error message below */
   --details-gap: 4px; /* between the "More details" switch and the detail, in the error dialog and the toast */
   --text-area-height: 120px; /* multi-line text field, e.g. the card description; fixed, the text scrolls inside */
   --text-area-padding-y: 8px; /* inside a multi-line text field; a single-line field centers its text instead */
@@ -133,6 +137,7 @@
   --button-radius: 6px;
   --dropdown-radius: 6px; /* dropdown field and menu */
   --text-field-radius: 6px; /* text field, e.g. the list name */
+  --checkbox-radius: 4px;
   --context-menu-radius: 6px;
   --row-radius: 4px; /* sidebar and table rows */
   --board-column-radius: 8px;
