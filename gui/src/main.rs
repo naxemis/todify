@@ -2,11 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/message-catalog
-// todo(gui/locale): Keep every text of the GUI in a gui/locales/*.json catalog embedded with include_str!; English only for now.
-// todo(app/errors): Map StorageError to a key of the catalog in one function.
-// todo(app/errors): Core holds no user-facing text; error variants keep data, not formatted strings.
-
 // Branch: chore/release-1.0.0 (last, before rc/1.0.0/rc-1)
 // todo(core, gui): Set the version to 1.0.0 in core/Cargo.toml and gui/Cargo.toml.
 
