@@ -2,9 +2,6 @@
 // AGPL 3.0
 
 // Full Release:
-// Branch: feat/card-sorting (mockups first)
-// todo(core): Sort cards by their properties.
-
 // Branch: feat/import-export (mockups first)
 // todo(core): Import and export lists to and from a file chosen by the user.
 
