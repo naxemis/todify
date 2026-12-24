@@ -1,10 +1,6 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
-// Full Release:
-// Branch: chore/release-1.0.0 (last, before rc/1.0.0/rc-1)
-// todo(core, gui): Set the version to 1.0.0 in core/Cargo.toml and gui/Cargo.toml.
-
 use crate::app::App;
 
 mod app;

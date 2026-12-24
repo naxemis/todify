@@ -3,7 +3,7 @@
   SidebarLayout. From the top: a header with a "← Back" button and the title
   "Settings", then three sections: "Theme" (a Dropdown with the themes),
   "Data file" (the path of the file with the data) and "About" (the app
-  version, for example "Todify 0.1.0").
+  version, for example "Todify 1.0.0").
   Receives `theme` (id of the selected theme), `themes` (the list of
   `{ id, label }` themes, which comes from outside; the screen does not know
   them), `themeMenuOpen` (preview only, passed to the Dropdown's `open`),
@@ -36,7 +36,7 @@ defineProps({
   themeMenuOpen: { type: Boolean, default: false },
   /** Path of the data file, shown read-only. */
   dataPath: { type: String, required: true },
-  /** App version, for example "0.1.0". */
+  /** App version, for example "1.0.0". */
   version: { type: String, required: true },
 });
 

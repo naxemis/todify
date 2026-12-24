@@ -84,7 +84,7 @@ function logEvents(names) {
 const DATA_DIR = '/home/user/.local/share/todify/';
 const DATA_PATH = `${DATA_DIR}lists.json`;
 const LONG_DATA_PATH = `${DATA_DIR}${'NoSpacesAnywhere'.repeat(5)}/lists.json`;
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '1.0.0';
 
 // Taller than the description field, with one long word that has no spaces.
 const LONG_CARD_DESCRIPTION = [
