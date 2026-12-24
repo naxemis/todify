@@ -22,13 +22,14 @@ use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
 use todify_core::models::card::Card;
+use todify_core::models::card_sort::{CardSort, SortDirection};
 use todify_core::models::list::List;
 use todify_core::models::property::{OptionDraft, Property, PropertyKind};
 use todify_core::models::property_value::{Priority, PropertyValue};
 
 use crate::overlays::{
     card_form, column_name, confirm, context_menu, error, list_name, properties, property_form,
-    toast, unsaved_changes,
+    sort_form, toast, unsaved_changes,
 };
 use crate::preferences::Preferences;
 use crate::screens::{home, list, settings, welcome};
@@ -202,6 +203,17 @@ pub enum Message {
     PropertyFormSubmitted,
     /// The user closed the property dialog without saving.
     PropertyFormCancelled,
+    /// The user clicked "Sort" in the list header; holds the list ID.
+    SortRequested(u16),
+    /// The user chose a property in the sort dialog; holds its ID, `None` for
+    /// "None".
+    SortPropertySelected(Option<u16>),
+    /// The user chose a direction in the sort dialog.
+    SortDirectionSelected(SortDirection),
+    /// The user clicked "Apply" in the sort dialog.
+    SortFormSubmitted,
+    /// The user closed the sort dialog without applying.
+    SortFormCancelled,
     /// The user confirmed the confirm dialog.
     PendingActionConfirmed,
     /// The user closed the confirm dialog without confirming.
@@ -217,7 +229,9 @@ pub enum Message {
     /// second the ID of the target column and the final position of a dragged
     /// card in it; `None` over "Add column". Positions are those in the order
     /// that the board shows during the drag, so over the dragged item itself
-    /// they are its current place.
+    /// they are its current position. In a sorted list the position of a card
+    /// on the board is not its place, and only the column counts: the app
+    /// chooses the place itself.
     DropPlaceHovered(u8, Option<(u8, u16)>),
     /// The cursor left the board.
     DropPlaceLeft,
@@ -428,6 +442,17 @@ pub(crate) struct PropertiesDialog {
     pub(crate) form: Option<PropertyForm>,
 }
 
+/// The state of the open sort dialog.
+pub(crate) struct SortForm {
+    /// The ID of the list that it sorts.
+    pub(crate) list_id: u16,
+    /// The ID of the property to sort by, `None` for "None".
+    pub(crate) property_id: Option<u16>,
+    /// The chosen direction. It stays while "None" is chosen, when the dialog
+    /// does not show it.
+    pub(crate) direction: SortDirection,
+}
+
 /// What the context menu acts on.
 pub(crate) enum MenuTarget {
     /// Holds the ID of the list.
@@ -507,7 +532,9 @@ pub(crate) enum Drag {
         /// The ID of the target column first and the final position of the
         /// card in it second: from 0 to the number of its cards minus 1 in the
         /// source column, from 0 to the number of its cards in another one.
-        /// `None` when the cursor is outside the board.
+        /// In a sorted list it is not where the cursor is, but what
+        /// [`sorted_drop_place`] gives. `None` when the cursor is outside the
+        /// board.
         target: Option<(u8, u16)>,
     },
 }
@@ -564,6 +591,8 @@ pub struct App {
     card_form: Option<CardForm>,
     /// The Properties dialog, when it is open, with the property dialog in it.
     properties_dialog: Option<PropertiesDialog>,
+    /// The sort dialog, when it is open.
+    sort_form: Option<SortForm>,
     /// The last known cursor position in the window, kept to place the
     /// context menu and to measure the cursor movement.
     cursor_position: Point,
@@ -616,6 +645,7 @@ impl App {
             column_form: None,
             card_form: None,
             properties_dialog: None,
+            sort_form: None,
             cursor_position: Point::ORIGIN,
             cursor_movement: Vector::ZERO,
             context_menu: None,
@@ -878,6 +908,7 @@ impl App {
                 self.column_form = None;
                 self.card_form = None;
                 self.properties_dialog = None;
+                self.sort_form = None;
                 self.drag = None;
                 Task::none()
             }
@@ -887,6 +918,7 @@ impl App {
                 self.column_form = None;
                 self.card_form = None;
                 self.properties_dialog = None;
+                self.sort_form = None;
                 self.drag = None;
                 Task::none()
             }
@@ -913,6 +945,7 @@ impl App {
                 self.column_form = None;
                 self.card_form = None;
                 self.properties_dialog = None;
+                self.sort_form = None;
                 self.drag = None;
                 Task::none()
             }
@@ -1132,6 +1165,30 @@ impl App {
                 if let Some(dialog) = &mut self.properties_dialog {
                     dialog.form = None;
                 }
+                Task::none()
+            }
+            Message::SortRequested(list_id) => {
+                self.request_sort(list_id);
+                Task::none()
+            }
+            Message::SortPropertySelected(property_id) => {
+                if let Some(form) = &mut self.sort_form {
+                    form.property_id = property_id;
+                }
+                Task::none()
+            }
+            Message::SortDirectionSelected(direction) => {
+                if let Some(form) = &mut self.sort_form {
+                    form.direction = direction;
+                }
+                Task::none()
+            }
+            Message::SortFormSubmitted => {
+                self.submit_sort_form();
+                Task::none()
+            }
+            Message::SortFormCancelled => {
+                self.sort_form = None;
                 Task::none()
             }
             Message::PendingActionConfirmed => {
@@ -1420,6 +1477,14 @@ impl App {
                 Some(form) => property_form::view(palette, form),
                 None => properties::view(palette, list),
             });
+        }
+
+        // Also hidden while the confirm dialog is open, for the same reason.
+        if question.is_none()
+            && let Some(form) = &self.sort_form
+            && let Some(list) = lists.get_by_id(form.list_id)
+        {
+            layers = layers.push(sort_form::view(palette, form, list.get_all_properties()));
         }
 
         // The confirm dialog is above the forms: it asks about an action that
@@ -1914,6 +1979,60 @@ impl App {
         }
     }
 
+    /// Opens the sort dialog with the current sorting of the list, or with
+    /// "None" and ascending when it has none. Does nothing when the list does
+    /// not exist.
+    fn request_sort(&mut self, list_id: u16) {
+        let Some(list) = self
+            .lists
+            .as_ref()
+            .and_then(|lists| lists.get_by_id(list_id))
+        else {
+            return;
+        };
+
+        let sort = list.get_card_sort();
+
+        self.sort_form = Some(SortForm {
+            list_id,
+            property_id: sort.map(|sort| sort.property_id),
+            direction: sort.map_or(SortDirection::Ascending, |sort| sort.direction),
+        });
+    }
+
+    /// Closes the sort dialog and saves its choice in the list. The sorting that
+    /// the list already has is not a change. When the list does not exist or
+    /// core rejects the sorting, nothing changes.
+    fn submit_sort_form(&mut self) {
+        // `take` closes the dialog, whatever happens next.
+        let Some(form) = self.sort_form.take() else {
+            return;
+        };
+
+        let Some(list) = self
+            .lists
+            .as_mut()
+            .and_then(|lists| lists.get_mut_by_id(form.list_id))
+        else {
+            return;
+        };
+
+        // Without a property there is no sorting, so the direction of "None"
+        // never counts as a change.
+        let sort = form.property_id.map(|property_id| CardSort {
+            property_id,
+            direction: form.direction,
+        });
+
+        if list.get_card_sort() == sort {
+            return;
+        }
+
+        if list.set_card_sort(sort).is_ok() {
+            self.mark_changed();
+        }
+    }
+
     /// Runs the action that the confirm dialog approved and closes the dialog.
     /// Does nothing more when what the action would delete does not exist.
     fn confirm_pending_action(&mut self) {
@@ -2029,6 +2148,10 @@ impl App {
     /// move the item against the cursor. A place is taken when there is none
     /// yet, when it is in another column than the current card target, or when
     /// it follows the last cursor movement. Does nothing without a drag.
+    ///
+    /// For a card of a sorted list only the hovered column counts, and
+    /// [`sorted_drop_place`] gives the place in it: the sort decides where the
+    /// card stands, so the cursor cannot.
     fn hover_drop_place(&mut self, column_index: u8, card_target: Option<(u8, u16)>) {
         // Why the direction matters: a dragged item that is shorter than its
         // neighbor swaps places with it, which puts the cursor over the
@@ -2049,16 +2172,27 @@ impl App {
                     *drop_index = Some(column_index);
                 }
             }
-            Some(Drag::Card { target, .. }) => {
+            Some(Drag::Card {
+                list_id,
+                column_id,
+                card_id,
+                target,
+            }) => {
                 // "Add column" holds no cards, so the last target stays.
-                let Some((new_column_id, new_place)) = card_target else {
+                let Some((new_column_id, hovered_place)) = card_target else {
                     return;
                 };
+                let new_place = self
+                    .lists
+                    .as_ref()
+                    .and_then(|lists| lists.get_by_id(*list_id))
+                    .and_then(|list| sorted_drop_place(list, *column_id, *card_id, new_column_id))
+                    .unwrap_or(hovered_place);
 
-                if target.is_none_or(|(column_id, place)| {
-                    column_id != new_column_id || follows_cursor(place, new_place, movement.y)
+                if target.is_none_or(|(target_id, place)| {
+                    target_id != new_column_id || follows_cursor(place, new_place, movement.y)
                 }) {
-                    *target = card_target;
+                    *target = Some((new_column_id, new_place));
                 }
             }
             None => {}
@@ -2452,6 +2586,24 @@ fn property_fields(list: &List, card: Option<&Card>) -> BTreeMap<u16, PropertyFi
             (property.get_id(), field)
         })
         .collect()
+}
+
+/// The place that the card `card_id` of the column `column_id`, dragged over
+/// the column `target_id`, takes instead of the hovered one in a sorted list.
+/// In its own column that is its current place, so the drop changes nothing. In
+/// another one it is the end of the manual order, which shows once the sort is
+/// off. `None` leaves the hovered place: in a list without a sort, and when the
+/// card or the column does not exist.
+fn sorted_drop_place(list: &List, column_id: u8, card_id: u16, target_id: u8) -> Option<u16> {
+    list.get_card_sort()?;
+
+    if target_id == column_id {
+        list.get_card_by_id(column_id, card_id).map(Card::get_place)
+    } else {
+        let target = list.get_column_by_id(target_id)?;
+
+        u16::try_from(target.get_all_cards().len()).ok()
+    }
 }
 
 /// Whether going from the place `current` to the place `new` agrees with
@@ -3134,6 +3286,162 @@ mod tests {
         }
     }
 
+    /// The sorting of the list `list_id` in `app`.
+    fn card_sort_of_list(app: &App, list_id: u16) -> Option<CardSort> {
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+
+        list.get_card_sort()
+    }
+
+    /// The property and the direction that the open sort dialog of `app` shows.
+    fn sort_choice(app: &App) -> (Option<u16>, SortDirection) {
+        let form = app.sort_form.as_ref().unwrap();
+
+        (form.property_id, form.direction)
+    }
+
+    /// Sorts the list `list_id` of `app` through the dialog.
+    fn apply_sort(app: &mut App, list_id: u16, property_id: u16, direction: SortDirection) {
+        let _ = app.update(Message::SortRequested(list_id));
+        let _ = app.update(Message::SortPropertySelected(Some(property_id)));
+        let _ = app.update(Message::SortDirectionSelected(direction));
+        let _ = app.update(Message::SortFormSubmitted);
+    }
+
+    /// As [`app_with_a_property`], with the list sorted by it in descending
+    /// order and no change to save.
+    fn app_with_a_sorted_list() -> (App, u16, u16) {
+        let (mut app, list_id, property_id) = app_with_a_property();
+        apply_sort(&mut app, list_id, property_id, SortDirection::Descending);
+        app.dirty = false;
+
+        (app, list_id, property_id)
+    }
+
+    #[test]
+    fn applying_a_sort_saves_it_in_the_list_and_marks_a_change() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+
+        apply_sort(&mut app, list_id, property_id, SortDirection::Descending);
+
+        assert_eq!(
+            card_sort_of_list(&app, list_id),
+            Some(CardSort {
+                property_id,
+                direction: SortDirection::Descending,
+            })
+        );
+        assert!(app.sort_form.is_none());
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn applying_none_removes_the_sort_and_marks_a_change() {
+        let (mut app, list_id, _) = app_with_a_sorted_list();
+        let _ = app.update(Message::SortRequested(list_id));
+        let _ = app.update(Message::SortPropertySelected(None));
+
+        let _ = app.update(Message::SortFormSubmitted);
+
+        assert_eq!(card_sort_of_list(&app, list_id), None);
+        assert!(app.sort_form.is_none());
+        assert!(app.dirty);
+    }
+
+    #[test]
+    fn applying_the_same_choice_marks_no_change() {
+        let (mut sorted, sorted_id, _) = app_with_a_sorted_list();
+        let (mut unsorted, unsorted_id, _) = app_with_a_property();
+        let _ = sorted.update(Message::SortRequested(sorted_id));
+        let _ = unsorted.update(Message::SortRequested(unsorted_id));
+        // The direction of "None" is not a part of any sorting.
+        let _ = unsorted.update(Message::SortDirectionSelected(SortDirection::Descending));
+
+        for mut app in [sorted, unsorted] {
+            let _ = app.update(Message::SortFormSubmitted);
+
+            assert!(app.sort_form.is_none());
+            assert!(!app.dirty);
+        }
+    }
+
+    #[test]
+    fn applying_a_missing_property_changes_nothing() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+        let before = card_sort_of_list(&app, list_id);
+
+        apply_sort(&mut app, list_id, property_id + 1, SortDirection::Ascending);
+
+        assert_eq!(card_sort_of_list(&app, list_id), before);
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn cancelling_the_sort_dialog_changes_nothing() {
+        let (mut app, list_id, property_id) = app_with_a_property();
+        let _ = app.update(Message::SortRequested(list_id));
+        let _ = app.update(Message::SortPropertySelected(Some(property_id)));
+
+        let _ = app.update(Message::SortFormCancelled);
+
+        assert_eq!(card_sort_of_list(&app, list_id), None);
+        assert!(app.sort_form.is_none());
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn the_sort_dialog_opens_with_the_current_choice() {
+        let (mut unsorted, unsorted_id, _) = app_with_a_property();
+        let (mut sorted, sorted_id, property_id) = app_with_a_sorted_list();
+
+        let _ = unsorted.update(Message::SortRequested(unsorted_id));
+        let _ = sorted.update(Message::SortRequested(sorted_id));
+
+        assert_eq!(sort_choice(&unsorted), (None, SortDirection::Ascending));
+        assert_eq!(
+            sort_choice(&sorted),
+            (Some(property_id), SortDirection::Descending)
+        );
+    }
+
+    #[test]
+    fn a_missing_list_opens_no_sort_dialog() {
+        let (mut app, list_id, _) = app_with_a_property();
+
+        let _ = app.update(Message::SortRequested(list_id + 1));
+
+        assert!(app.sort_form.is_none());
+    }
+
+    #[test]
+    fn leaving_the_list_closes_the_sort_dialog() {
+        let (_, list_id, _) = app_with_a_property();
+        let messages = [
+            Message::HomeOpened,
+            Message::SettingsOpened,
+            Message::ListSelected(list_id),
+        ];
+
+        for message in messages {
+            let case = format!("{message:?}");
+            let (mut app, list_id, _) = app_with_a_property();
+            let _ = app.update(Message::SortRequested(list_id));
+
+            let _ = app.update(message);
+
+            assert!(app.sort_form.is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn read_only_opens_no_sort_dialog() {
+        let (mut app, list_id, ..) = app_with_a_card(WorkingMode::ReadOnly);
+
+        let _ = app.update(Message::SortRequested(list_id));
+
+        assert!(app.sort_form.is_none());
+    }
+
     #[test]
     fn read_only_opens_no_properties_dialog() {
         let (mut app, list_id, ..) = app_with_a_card(WorkingMode::ReadOnly);
@@ -3641,6 +3949,143 @@ mod tests {
             let _ = app.update(Message::DragReleased);
 
             assert!(!app.dirty, "{case}");
+        }
+    }
+
+    /// An app with a list of two columns, sorted in ascending order by a number
+    /// property, with no change to save. By place the first column holds `A` and
+    /// `B`, of the values 3 and 1, and the second `C` and `D`, of the values 2
+    /// and 4. Returns the IDs of the list and of the two columns.
+    fn app_with_a_sorted_board() -> (App, u16, u8, u8) {
+        let mut lists = ListManager::new();
+        let list_id = lists.add("List").unwrap();
+        let list = lists.get_mut_by_id(list_id).unwrap();
+        let property_id = list
+            .add_property("Estimate", PropertyKind::Number, &[])
+            .unwrap();
+        let first_id = list.add_column("First").unwrap();
+        let second_id = list.add_column("Second").unwrap();
+        let cards = [
+            (first_id, "A", 3),
+            (first_id, "B", 1),
+            (second_id, "C", 2),
+            (second_id, "D", 4),
+        ];
+        for (column_id, name, number) in cards {
+            let card_id = list.add_card(column_id, name).unwrap();
+            let value = Some(PropertyValue::Number(number));
+            list.set_card_value(column_id, card_id, property_id, value)
+                .unwrap();
+        }
+        list.set_card_sort(Some(CardSort {
+            property_id,
+            direction: SortDirection::Ascending,
+        }))
+        .unwrap();
+
+        let mut app = App::initial();
+        app.lists = Some(lists);
+
+        (app, list_id, first_id, second_id)
+    }
+
+    /// Presses the card `name` of the column `column_id`.
+    fn start_dragging(app: &mut App, list_id: u16, column_id: u8, name: &str) {
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+        let card_id = list.get_card_by_name(column_id, name)[0].get_id();
+
+        let _ = app.update(Message::CardDragStarted(list_id, column_id, card_id));
+    }
+
+    /// Moves the cursor over the position `position` of the column `column_id`.
+    fn hover_card_position(app: &mut App, column_id: u8, position: u16) {
+        // A card drag does not read the position of the column.
+        let _ = app.update(Message::DropPlaceHovered(0, Some((column_id, position))));
+    }
+
+    fn card_target(app: &App) -> Option<(u8, u16)> {
+        match app.drag {
+            Some(Drag::Card { target, .. }) => target,
+            _ => panic!("no card is dragged"),
+        }
+    }
+
+    /// The names of the cards of the column `column_id` in the order that the
+    /// board shows them without a drag.
+    fn shown_names(app: &App, list_id: u16, column_id: u8) -> Vec<&str> {
+        let list = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+        let mut cards = list.get_column_by_id(column_id).unwrap().get_all_cards();
+        list.sort_cards(&mut cards);
+
+        cards.into_iter().map(Card::get_name).collect()
+    }
+
+    #[test]
+    fn a_drop_in_the_own_column_of_a_sorted_list_changes_nothing() {
+        let (mut app, list_id, first_id, _) = app_with_a_sorted_board();
+        start_dragging(&mut app, list_id, first_id, "B");
+
+        // The position of `A`, which without a sort would swap the two.
+        hover_card_position(&mut app, first_id, 0);
+        assert_eq!(card_target(&app), Some((first_id, 1)));
+        let _ = app.update(Message::DragReleased);
+
+        assert!(!app.dirty);
+        let _ = app.update(Message::SortRequested(list_id));
+        let _ = app.update(Message::SortPropertySelected(None));
+        let _ = app.update(Message::SortFormSubmitted);
+        assert_eq!(shown_names(&app, list_id, first_id), ["A", "B"]);
+    }
+
+    #[test]
+    fn a_drop_in_another_column_of_a_sorted_list_appends_the_card() {
+        let (mut app, list_id, first_id, second_id) = app_with_a_sorted_board();
+        start_dragging(&mut app, list_id, first_id, "A");
+
+        hover_card_position(&mut app, second_id, 0);
+        assert_eq!(card_target(&app), Some((second_id, 2)));
+        let _ = app.update(Message::DragReleased);
+
+        assert!(app.dirty);
+        assert_eq!(shown_names(&app, list_id, second_id), ["C", "A", "D"]);
+        let _ = app.update(Message::SortRequested(list_id));
+        let _ = app.update(Message::SortPropertySelected(None));
+        let _ = app.update(Message::SortFormSubmitted);
+        assert_eq!(shown_names(&app, list_id, second_id), ["C", "D", "A"]);
+    }
+
+    #[test]
+    fn going_back_over_the_own_column_of_a_sorted_list_restores_the_place() {
+        let (mut app, list_id, first_id, second_id) = app_with_a_sorted_board();
+        start_dragging(&mut app, list_id, first_id, "B");
+        hover_card_position(&mut app, second_id, 0);
+
+        hover_card_position(&mut app, first_id, 0);
+
+        assert_eq!(card_target(&app), Some((first_id, 1)));
+        let _ = app.update(Message::DragReleased);
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn without_a_sort_a_dragged_card_takes_the_hovered_place() {
+        for to_second in [false, true] {
+            let (mut app, list_id, first_id, second_id) = app_with_a_sorted_board();
+            let lists = app.lists.as_mut().unwrap();
+            let list = lists.get_mut_by_id(list_id).unwrap();
+            list.set_card_sort(None).unwrap();
+            let (target_id, expected): (u8, &[&str]) = if to_second {
+                (second_id, &["C", "A", "D"])
+            } else {
+                (first_id, &["B", "A"])
+            };
+            start_dragging(&mut app, list_id, first_id, "A");
+
+            hover_card_position(&mut app, target_id, 1);
+            let _ = app.update(Message::DragReleased);
+
+            assert!(app.dirty, "to the second column: {to_second}");
+            assert_eq!(shown_names(&app, list_id, target_id), expected);
         }
     }
 

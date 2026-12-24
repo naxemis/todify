@@ -32,6 +32,13 @@
   what `drag` says and corrects nothing. The add buttons stay visible during a
   drag. The events of a card drawn in another column still name the column that
   holds it in `list`.
+  In a sorted list the cards of a column come in display order, not in the order
+  of `place`, and the parent gives the `dropIndex` of a card to match the sort.
+  In its own column that is where the card already stands, so dragging it there
+  changes nothing. In another column it is where the sort will put the card, so
+  the preview shows that place at once; the release appends the card to the end
+  of the manual order of that column, which shows once the sort is off. Columns
+  are dragged as in any list.
   Emits `drag-start` when the left mouse button is pressed on a column name
   (`{ kind: 'column', columnId }`) or anywhere on a card
   (`{ kind: 'card', columnId, cardId }`). A right click only asks for the menu.

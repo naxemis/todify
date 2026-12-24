@@ -601,6 +601,7 @@ impl LocalStorage {
 mod tests {
     use super::*;
     use crate::errors::property_error::PropertyError;
+    use crate::models::card_sort::{CardSort, SortDirection};
     use crate::models::property::{OptionDraft, PropertyKind};
     use crate::models::property_value::{Priority, PropertyValue};
     use std::collections::BTreeMap;
@@ -1803,6 +1804,85 @@ mod tests {
             loaded_list.add_property("Next", PropertyKind::Text, &[]),
             Ok(id + 1)
         );
+    }
+
+    #[test]
+    fn save_lists_keeps_the_card_sorting() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let mut saved = manager_with_lists(&["A"]);
+        let list = saved.get_mut_by_id(0).unwrap();
+        let property_id = list.add_property("Notes", PropertyKind::Text, &[]).unwrap();
+        let sort = Some(CardSort {
+            property_id,
+            direction: SortDirection::Descending,
+        });
+        list.set_card_sort(sort).unwrap();
+
+        storage.save_lists(&saved).unwrap();
+        let loaded = loaded_manager(storage.load_lists().unwrap());
+
+        assert_eq!(loaded.get_by_id(0).unwrap().get_card_sort(), sort);
+    }
+
+    #[test]
+    fn save_lists_writes_no_sorting_field_for_a_list_without_sorting() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        let mut saved = manager_with_lists(&["A"]);
+        let list = saved.get_mut_by_id(0).unwrap();
+        let property_id = list.add_property("Notes", PropertyKind::Text, &[]).unwrap();
+        list.set_card_sort(Some(CardSort {
+            property_id,
+            direction: SortDirection::Ascending,
+        }))
+        .unwrap();
+        list.set_card_sort(None).unwrap();
+
+        storage.save_lists(&saved).unwrap();
+
+        assert!(!read_file(&storage.lists_path).contains("card_sort"));
+    }
+
+    #[test]
+    fn load_lists_reads_a_file_saved_before_card_sorting() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        write_file(
+            &storage.lists_path,
+            concat!(
+                r#"{"format_version":1,"lists":{"0":{"id":0,"name":"A","column_manager":"#,
+                r#"{"columns":{},"next_id":0},"property_manager":{"properties":{"0":"#,
+                r#"{"id":0,"name":"Notes","kind":"Text","options":[],"next_option_id":0}},"#,
+                r#""next_id":1}}},"next_id":1}"#,
+            ),
+        );
+
+        let manager = loaded_manager(storage.load_lists().unwrap());
+
+        let list = manager.get_by_id(0).unwrap();
+        assert_eq!(list.get_all_properties().len(), 1);
+        assert_eq!(list.get_card_sort(), None);
+    }
+
+    #[test]
+    fn load_lists_treats_sorting_by_a_missing_property_as_no_sorting() {
+        let temp = TempDir::new().unwrap();
+        let storage = storage(&temp);
+        // There is no property 7.
+        write_file(
+            &storage.lists_path,
+            concat!(
+                r#"{"format_version":1,"lists":{"0":{"id":0,"name":"A","column_manager":"#,
+                r#"{"columns":{},"next_id":0},"#,
+                r#""card_sort":{"property_id":7,"direction":"Ascending"}}},"next_id":1}"#,
+            ),
+        );
+
+        let manager = loaded_manager(storage.load_lists().unwrap());
+
+        assert_eq!(manager.get_by_id(0).unwrap().get_card_sort(), None);
+        storage.save_lists(&manager).unwrap();
     }
 
     #[test]

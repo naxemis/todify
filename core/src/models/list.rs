@@ -10,6 +10,7 @@ use crate::errors::property_error::PropertyError;
 use crate::managers::column_manager::ColumnManager;
 use crate::managers::property_manager::PropertyManager;
 use crate::models::card::Card;
+use crate::models::card_sort::CardSort;
 use crate::models::column::Column;
 use crate::models::property::{OptionDraft, Property, PropertyKind};
 use crate::models::property_value::PropertyValue;
@@ -22,6 +23,11 @@ pub struct List {
     column_manager: ColumnManager,
     #[serde(default, skip_serializing_if = "PropertyManager::is_unused")]
     property_manager: PropertyManager,
+    /// `None` while the cards are in their manual order.
+    // Full Release (import-export): the sorting is a part of the list, so an exported
+    // list has to keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    card_sort: Option<CardSort>,
 }
 
 impl List {
@@ -32,6 +38,7 @@ impl List {
             name,
             column_manager: ColumnManager::new(),
             property_manager: PropertyManager::new(),
+            card_sort: None,
         }
     }
 
@@ -163,7 +170,8 @@ impl List {
         Ok(())
     }
 
-    /// Removes the property with the given ID, along with its values on all cards.
+    /// Removes the property with the given ID, along with its values on all cards. If
+    /// the cards are sorted by it, they go back to their manual order.
     ///
     /// Returns the removed property, or [`PropertyError::PropertyNotFound`] if no
     /// property has that ID.
@@ -173,6 +181,9 @@ impl List {
             .remove(id)
             .ok_or(PropertyError::PropertyNotFound)?;
         self.clear_values_if(id, |_| true);
+        if self.card_sort.is_some_and(|sort| sort.property_id == id) {
+            self.card_sort = None;
+        }
 
         Ok(property)
     }
@@ -187,6 +198,48 @@ impl List {
     /// Returns all properties, in the order they were added.
     pub fn get_all_properties(&self) -> Vec<&Property> {
         self.property_manager.get_all()
+    }
+
+    /// Returns how the cards of the list are sorted.
+    ///
+    /// Returns `None` if they are in their manual order. That is also the case when the
+    /// sorting names a property that the list does not have, which only a hand-edited
+    /// file can hold.
+    pub fn get_card_sort(&self) -> Option<CardSort> {
+        self.card_sort
+            .filter(|sort| self.get_property_by_id(sort.property_id).is_some())
+    }
+
+    /// Sorts the cards of the list by `sort`, or puts them back in their manual order
+    /// when it is `None`. No card changes its place.
+    ///
+    /// Returns [`PropertyError::PropertyNotFound`] if no property has the ID that `sort`
+    /// names. Nothing changes then.
+    pub fn set_card_sort(&mut self, sort: Option<CardSort>) -> Result<(), PropertyError> {
+        if sort.is_some_and(|sort| self.get_property_by_id(sort.property_id).is_none()) {
+            return Err(PropertyError::PropertyNotFound);
+        }
+        self.card_sort = sort;
+
+        Ok(())
+    }
+
+    /// Orders `cards` by the sorting of the list. Without one they are left as they are.
+    ///
+    /// Cards that compare equal keep the order they came in, so cards given in the order
+    /// of their places, as [`Column::get_all_cards`] returns them, stay in it. The cards
+    /// do not have to be from one column, so that a card dragged from another column can
+    /// be shown where it would end up.
+    pub fn sort_cards(&self, cards: &mut [&Card]) {
+        let Some(sort) = self.card_sort else {
+            return;
+        };
+        // Missing only in a hand-edited file.
+        let Some(property) = self.get_property_by_id(sort.property_id) else {
+            return;
+        };
+
+        sort.sort_cards(property, cards);
     }
 
     /// Sets a card's value of a property, or clears it when `value` is `None`.
@@ -397,6 +450,7 @@ impl List {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::card_sort::SortDirection;
     use crate::models::property_value::Priority;
 
     #[test]
@@ -621,6 +675,138 @@ mod tests {
 
         assert_eq!(result, Err(PropertyError::NoOptions));
         assert_eq!(value_of(&list, card, id), Some(&PropertyValue::Choice(0)));
+    }
+
+    /// A list with one column of cards that have the given numbers, and the IDs of the
+    /// column and of the number property.
+    fn list_with_numbers(numbers: &[i64]) -> (List, u8, u16) {
+        let mut list = List::new(1, String::from("List"));
+        let column_id = list.add_column("Column").unwrap();
+        let property_id = list
+            .add_property("Number", PropertyKind::Number, &[])
+            .unwrap();
+        for number in numbers {
+            let card_id = list.add_card(column_id, "Card").unwrap();
+            let value = Some(PropertyValue::Number(*number));
+            list.set_card_value(column_id, card_id, property_id, value)
+                .unwrap();
+        }
+
+        (list, column_id, property_id)
+    }
+
+    fn sort_by(property_id: u16, direction: SortDirection) -> Option<CardSort> {
+        Some(CardSort {
+            property_id,
+            direction,
+        })
+    }
+
+    /// The places of the cards of a column, in the order that the list shows them.
+    fn shown_places(list: &List, column_id: u8) -> Vec<u16> {
+        let mut cards = list.get_column_by_id(column_id).unwrap().get_all_cards();
+        list.sort_cards(&mut cards);
+
+        cards.iter().map(|card| card.get_place()).collect()
+    }
+
+    #[test]
+    fn sorting_changes_no_place_and_clearing_it_brings_back_the_manual_order() {
+        let (mut list, column_id, property_id) = list_with_numbers(&[2, 3, 1]);
+
+        list.set_card_sort(sort_by(property_id, SortDirection::Ascending))
+            .unwrap();
+
+        assert_eq!(shown_places(&list, column_id), vec![2, 0, 1]);
+        let places: Vec<u16> = list
+            .get_column_by_id(column_id)
+            .unwrap()
+            .get_all_cards()
+            .iter()
+            .map(|card| card.get_place())
+            .collect();
+        assert_eq!(places, vec![0, 1, 2]);
+
+        list.set_card_sort(None).unwrap();
+
+        assert_eq!(list.get_card_sort(), None);
+        assert_eq!(shown_places(&list, column_id), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn cards_with_equal_values_are_shown_in_the_order_of_their_places() {
+        let (mut list, column_id, property_id) = list_with_numbers(&[1, 2, 1, 2]);
+        // The card that was added last now comes first.
+        list.move_card_in_column(column_id, 3, 0).unwrap();
+
+        list.set_card_sort(sort_by(property_id, SortDirection::Ascending))
+            .unwrap();
+        let ascending = shown_places(&list, column_id);
+        list.set_card_sort(sort_by(property_id, SortDirection::Descending))
+            .unwrap();
+        let descending = shown_places(&list, column_id);
+
+        assert_eq!(ascending, vec![1, 3, 0, 2]);
+        assert_eq!(descending, vec![0, 2, 1, 3]);
+    }
+
+    #[test]
+    fn a_card_from_another_column_is_sorted_with_the_rest() {
+        let (mut list, column_id, property_id) = list_with_numbers(&[1, 3]);
+        let other_column_id = list.add_column("Other").unwrap();
+        let card_id = list.add_card(other_column_id, "Dragged").unwrap();
+        list.set_card_value(
+            other_column_id,
+            card_id,
+            property_id,
+            Some(PropertyValue::Number(2)),
+        )
+        .unwrap();
+        list.set_card_sort(sort_by(property_id, SortDirection::Ascending))
+            .unwrap();
+        let mut cards = list.get_column_by_id(column_id).unwrap().get_all_cards();
+        cards.push(list.get_card_by_id(other_column_id, card_id).unwrap());
+
+        list.sort_cards(&mut cards);
+
+        let names: Vec<&str> = cards.iter().map(|card| card.get_name()).collect();
+        assert_eq!(names, vec!["Card", "Dragged", "Card"]);
+    }
+
+    #[test]
+    fn sorting_by_an_unknown_property_is_rejected_and_changes_nothing() {
+        let (mut list, _, property_id) = list_with_numbers(&[]);
+        let sort = sort_by(property_id, SortDirection::Descending);
+        list.set_card_sort(sort).unwrap();
+
+        let result = list.set_card_sort(sort_by(property_id + 1, SortDirection::Ascending));
+
+        assert_eq!(result, Err(PropertyError::PropertyNotFound));
+        assert_eq!(list.get_card_sort(), sort);
+    }
+
+    #[test]
+    fn removing_the_sorted_property_clears_the_sorting() {
+        let (mut list, column_id, property_id) = list_with_numbers(&[2, 1]);
+        list.set_card_sort(sort_by(property_id, SortDirection::Ascending))
+            .unwrap();
+
+        list.remove_property(property_id).unwrap();
+
+        assert_eq!(list.card_sort, None);
+        assert_eq!(shown_places(&list, column_id), vec![0, 1]);
+    }
+
+    #[test]
+    fn removing_another_property_keeps_the_sorting() {
+        let (mut list, _, property_id) = list_with_numbers(&[]);
+        let other_id = list.add_property("Notes", PropertyKind::Text, &[]).unwrap();
+        let sort = sort_by(property_id, SortDirection::Ascending);
+        list.set_card_sort(sort).unwrap();
+
+        list.remove_property(other_id).unwrap();
+
+        assert_eq!(list.get_card_sort(), sort);
     }
 
     #[test]

@@ -8,6 +8,7 @@
 use std::fmt;
 
 use todify_core::errors::property_error::PropertyError;
+use todify_core::models::card_sort::SortDirection;
 use todify_core::models::property::{Property, PropertyKind};
 use todify_core::models::property_value::{Priority, PropertyValue};
 
@@ -139,7 +140,8 @@ pub(crate) struct ValueEntry<'a> {
     label: &'a str,
 }
 
-/// The label of the entry that leaves the card without a value.
+/// The label of the entry that chooses nothing: a card without a value, or a
+/// list without a sorting.
 const NONE_LABEL: &str = "None";
 
 impl<'a> ValueEntry<'a> {
@@ -176,6 +178,59 @@ impl<'a> ValueEntry<'a> {
 impl fmt::Display for ValueEntry<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.label)
+    }
+}
+
+/// An entry of the property dropdown of the sort dialog. Two entries with the
+/// same name differ by their ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SortPropertyEntry<'a> {
+    /// The ID of the property, `None` for "None".
+    pub(crate) property_id: Option<u16>,
+    label: &'a str,
+}
+
+impl<'a> SortPropertyEntry<'a> {
+    /// "None", then `properties` in their order.
+    pub(crate) fn all(properties: &[&'a Property]) -> Vec<Self> {
+        let none = Self {
+            property_id: None,
+            label: NONE_LABEL,
+        };
+        let properties = properties.iter().map(|property| Self {
+            property_id: Some(property.get_id()),
+            label: property.get_name(),
+        });
+
+        std::iter::once(none).chain(properties).collect()
+    }
+}
+
+impl fmt::Display for SortPropertyEntry<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.label)
+    }
+}
+
+/// A sort direction as an entry of the direction dropdown. A wrapper, as
+/// [`KindOption`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DirectionOption(pub(crate) SortDirection);
+
+impl DirectionOption {
+    /// The entries of the dropdown, in their order.
+    pub(crate) const ALL: [Self; 2] = [
+        Self(SortDirection::Ascending),
+        Self(SortDirection::Descending),
+    ];
+}
+
+impl fmt::Display for DirectionOption {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self.0 {
+            SortDirection::Ascending => "Ascending",
+            SortDirection::Descending => "Descending",
+        })
     }
 }
 

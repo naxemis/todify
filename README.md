@@ -41,7 +41,7 @@ The author chose the color palettes and decided how each part should look and be
 
 - [ ] Import and export lists to and from the user's desktop
 - [x] Add, delete, and rename card properties (e.g. deadline date, priority, etc.)
-- [ ] Sort cards by their properties
+- [x] Sort cards by their properties
 - [x] Welcome screen
 - [x] Settings screen and user preferences
 - [x] Read-only mode and working with a corrupt lists file

@@ -82,9 +82,25 @@
  *   Integer 0-255 (Rust `u8`). Position within its list: 0..n-1 with no
  *   gaps and no duplicates. Getter: `Column::get_place`.
  * @property {Card[]} cards
- *   Sorted by `place`. `core` has no getter that returns all cards at
- *   once; it only has `Column::get_card_by_id` and
- *   `Column::get_card_by_name`, so this array is a fixture-level shape.
+ *   Sorted by `place`, as `Column::get_all_cards` returns them. In a sorted
+ *   list (`List.sort`) they are in display order instead, as after
+ *   `List::sort_cards`, and `place` still holds the manual order, so it can
+ *   differ from the index.
+ */
+
+/**
+ * How the cards of a list are ordered on screen. It applies to every column on
+ * its own and changes no `place`, so without it the manual order is back.
+ *
+ * Ascending puts a card without a value of the property first and descending
+ * puts it last, because no value counts as the smallest one. A checkbox
+ * without a value counts as `false`. A 'choice' is ordered by the order of its
+ * options. Cards that compare equal stay in the order of `place`.
+ *
+ * @typedef {object} ListSort
+ * @property {number} propertyId
+ *   The property of the list to sort by.
+ * @property {'ascending' | 'descending'} direction
  */
 
 /**
@@ -97,9 +113,9 @@
  * @property {string} name
  *   Not empty after trimming whitespace. Getter: `List::get_name`.
  * @property {Column[]} columns
- *   Sorted by `place`. `core` has no getter that returns all columns at
- *   once; it only has `List::get_column_by_id` and
- *   `List::get_column_by_name`, so this array is a fixture-level shape.
+ *   Sorted by `place`, as `List::get_all_columns` returns them.
  * @property {Property[]} properties
  *   In the order they were added, which is the order of their ids.
+ * @property {ListSort | null} sort
+ *   Saved with the list; null while the cards are in their manual order.
  */
