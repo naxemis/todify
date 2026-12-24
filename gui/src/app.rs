@@ -31,8 +31,8 @@ use todify_core::models::property::{OptionDraft, Property, PropertyKind};
 use todify_core::models::property_value::{Priority, PropertyValue};
 
 use crate::overlays::{
-    card_form, column_name, confirm, context_menu, error, list_name, properties, property_form,
-    sort_form, toast, unsaved_changes,
+    card_form, column_name, confirm, context_menu, error, import_conflict, list_name, properties,
+    property_form, sort_form, toast, unsaved_changes,
 };
 use crate::preferences::Preferences;
 use crate::screens::{home, list, settings, welcome};
@@ -153,6 +153,13 @@ pub enum Message {
     /// The read of the file of an import ended; holds its lists, which are not
     /// merged yet.
     ImportRead(Result<ImportedLists, Arc<TransferError>>),
+    /// The user chose "Replace" in the question about names that are already
+    /// in use.
+    ImportReplaceChosen,
+    /// The user chose "Keep both" in that question.
+    ImportKeepBothChosen,
+    /// The user chose "Cancel" in that question; nothing is imported.
+    ImportCancelled,
     /// The user clicked "Add column"; holds the list ID.
     CreateColumnRequested(u16),
     /// The user right-clicked a column name; holds the list ID first and the
@@ -641,6 +648,13 @@ pub struct App {
     /// Only one may be open, because not every system blocks the window under
     /// it.
     file_dialog: Option<FileDialog>,
+    /// Whether the file of an import is being read. No other import starts
+    /// until the read ends.
+    import_read_in_progress: bool,
+    /// The lists of a read file that wait for the answer about their names,
+    /// which lists of the app already have. While it is open, no other import
+    /// starts, so it cannot replace these lists.
+    pending_import: Option<ImportedLists>,
 }
 
 impl App {
@@ -688,6 +702,8 @@ impl App {
             pending_action: None,
             drag: None,
             file_dialog: None,
+            import_read_in_progress: false,
+            pending_import: None,
         }
     }
 
@@ -944,22 +960,12 @@ impl App {
             Message::HomeOpened => {
                 self.current_screen = Screen::Home;
                 self.selected_list = None;
-                self.list_form = None;
-                self.column_form = None;
-                self.card_form = None;
-                self.properties_dialog = None;
-                self.sort_form = None;
-                self.drag = None;
+                self.close_forms_and_drag();
                 Task::none()
             }
             Message::SettingsOpened => {
                 self.current_screen = Screen::Settings;
-                self.list_form = None;
-                self.column_form = None;
-                self.card_form = None;
-                self.properties_dialog = None;
-                self.sort_form = None;
-                self.drag = None;
+                self.close_forms_and_drag();
                 Task::none()
             }
             Message::SettingsClosed => {
@@ -981,12 +987,7 @@ impl App {
             Message::ListSelected(list_id) => {
                 self.selected_list = Some(list_id);
                 self.current_screen = Screen::List;
-                self.list_form = None;
-                self.column_form = None;
-                self.card_form = None;
-                self.properties_dialog = None;
-                self.sort_form = None;
-                self.drag = None;
+                self.close_forms_and_drag();
                 Task::none()
             }
             Message::CursorMoved(position) => {
@@ -1045,11 +1046,25 @@ impl App {
             Message::ImportPathChosen(path) => self.read_import_task(path),
             // The new lists show in the sidebar, so there is nothing to tell.
             Message::ImportRead(Ok(imported)) => {
-                self.merge_imported_lists(imported);
+                self.import_read_in_progress = false;
+                self.receive_imported_lists(imported);
                 Task::none()
             }
             Message::ImportRead(Err(error)) => {
+                self.import_read_in_progress = false;
                 self.current_error = Some(OpenError::new(Error::ListsImportFailed(error)));
+                Task::none()
+            }
+            Message::ImportReplaceChosen => {
+                self.answer_import_question(ImportMode::ReplaceSameName);
+                Task::none()
+            }
+            Message::ImportKeepBothChosen => {
+                self.answer_import_question(ImportMode::KeepBoth);
+                Task::none()
+            }
+            Message::ImportCancelled => {
+                self.pending_import.take();
                 Task::none()
             }
             Message::CreateColumnRequested(list_id) => {
@@ -1550,7 +1565,19 @@ impl App {
             ));
         }
 
-        // Above the confirm dialog: a failed save must not stay hidden.
+        // Above the forms and the confirm dialog: the file is read in the
+        // background, so the question may arrive while one of them is open.
+        if let Some(imported) = &self.pending_import {
+            layers = layers.push(import_conflict::view(
+                palette,
+                &lists.import_conflicts(imported),
+                Message::ImportCancelled,
+                Message::ImportReplaceChosen,
+                Message::ImportKeepBothChosen,
+            ));
+        }
+
+        // Above the other dialogs: a failed save must not stay hidden.
         if let Some(layer) = self.error_layer() {
             layers = layers.push(layer);
         }
@@ -1766,10 +1793,15 @@ impl App {
         )
     }
 
-    /// Asks which file to import lists from. Does nothing without loaded lists
-    /// or while a file dialog is open.
+    /// Asks which file to import lists from. Does nothing without loaded lists,
+    /// while a file dialog is open, or while an earlier import is not finished:
+    /// its file is being read or its question is open.
     fn request_import(&mut self) -> Task<Message> {
-        if self.lists.is_none() || self.file_dialog.is_some() {
+        if self.lists.is_none()
+            || self.file_dialog.is_some()
+            || self.import_read_in_progress
+            || self.pending_import.is_some()
+        {
             return Task::none();
         }
 
@@ -1786,22 +1818,60 @@ impl App {
             return Task::none();
         };
 
+        self.import_read_in_progress = true;
+
         Task::perform(
             async move { read_lists(&path).map_err(Arc::new) },
             Message::ImportRead,
         )
     }
 
-    /// Adds the imported lists to the loaded ones and marks a change. The
-    /// screen, the selected list and the open dialogs stay as they are. When
-    /// core rejects the lists, nothing changes and the error dialog opens.
-    fn merge_imported_lists(&mut self, imported: ImportedLists) {
+    /// Takes the lists that were read from a file. When one of their names is
+    /// already in use, keeps them and so opens the question; otherwise adds
+    /// them at once.
+    fn receive_imported_lists(&mut self, imported: ImportedLists) {
+        let has_conflicts = self
+            .lists
+            .as_ref()
+            .is_some_and(|lists| !lists.import_conflicts(&imported).is_empty());
+
+        if has_conflicts {
+            self.pending_import = Some(imported);
+        } else {
+            // Without a taken name both modes do the same.
+            self.merge_imported_lists(imported, ImportMode::KeepBoth);
+        }
+    }
+
+    /// Closes the question about taken names and merges the waiting lists as
+    /// `mode` says. Does nothing without that question.
+    fn answer_import_question(&mut self, mode: ImportMode) {
+        // `take` empties the field, so a second click merges nothing.
+        let Some(imported) = self.pending_import.take() else {
+            return;
+        };
+
+        // A replaced list keeps its ID but gets other columns and cards, so
+        // everything that holds their IDs closes first. It stays closed also
+        // when the merge fails.
+        if mode == ImportMode::ReplaceSameName {
+            self.context_menu = None;
+            self.pending_action = None;
+            self.close_forms_and_drag();
+        }
+
+        self.merge_imported_lists(imported, mode);
+    }
+
+    /// Adds the imported lists to the loaded ones as `mode` says and marks a
+    /// change. The screen and the selected list stay as they are. When core
+    /// rejects the lists, they do not change and the error dialog opens.
+    fn merge_imported_lists(&mut self, imported: ImportedLists, mode: ImportMode) {
         let Some(lists) = &mut self.lists else {
             return;
         };
 
-        // Placeholder: a name that a list already has asks nothing yet.
-        match lists.import(imported, ImportMode::KeepBoth) {
+        match lists.import(imported, mode) {
             Ok(()) => self.mark_changed(),
             Err(error) => {
                 let failed = Error::ListsImportFailed(Arc::new(error));
@@ -2202,6 +2272,17 @@ impl App {
         if list.set_card_sort(sort).is_ok() {
             self.mark_changed();
         }
+    }
+
+    /// Closes the forms and dialogs of the lists and ends a drag, all without
+    /// saving anything.
+    fn close_forms_and_drag(&mut self) {
+        self.list_form = None;
+        self.column_form = None;
+        self.card_form = None;
+        self.properties_dialog = None;
+        self.sort_form = None;
+        self.drag = None;
     }
 
     /// Runs the action that the confirm dialog approved and closes the dialog.
@@ -5587,11 +5668,58 @@ mod tests {
         for name in names {
             lists.add(name).unwrap();
         }
+
+        imported_from(&lists)
+    }
+
+    /// As [`imported_lists`], with `lists` and their content.
+    fn imported_from(lists: &ListManager) -> ImportedLists {
         let directory = TempDir::new().unwrap();
         let path = directory.path().join("import.json");
-        export_lists(&lists, &path).unwrap();
+        export_lists(lists, &path).unwrap();
 
         read_lists(&path).unwrap()
+    }
+
+    /// [`app_with_two_lists`] with the open question about an imported list
+    /// with the name `A`.
+    fn app_with_an_import_question() -> App {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ImportRead(Ok(imported_lists(&["A"]))));
+
+        app
+    }
+
+    /// Opens every form and dialog of a list and starts a drag, then the
+    /// confirm dialog and the context menu.
+    fn open_everything(app: &mut App, list_id: u16, column_id: u8, card_id: u16) {
+        let messages = [
+            Message::CardDragStarted(list_id, column_id, card_id),
+            Message::CreateListRequested,
+            Message::CreateColumnRequested(list_id),
+            Message::CreateCardRequested(list_id, column_id),
+            Message::PropertiesRequested(list_id),
+            Message::SortRequested(list_id),
+            Message::DeleteCardRequested(list_id, column_id, card_id),
+            Message::ListMenuOpened(list_id),
+        ];
+
+        for message in messages {
+            let _ = app.update(message);
+        }
+    }
+
+    /// Whether `app` has each of these open: the list, column and card forms,
+    /// the Properties and sort dialogs, and a drag.
+    fn open_forms_and_drag(app: &App) -> [bool; 6] {
+        [
+            app.list_form.is_some(),
+            app.column_form.is_some(),
+            app.card_form.is_some(),
+            app.properties_dialog.is_some(),
+            app.sort_form.is_some(),
+            app.drag.is_some(),
+        ]
     }
 
     /// The names of the lists of `app`, ordered by ID.
@@ -5701,6 +5829,7 @@ mod tests {
         let task = app.update(Message::ImportRead(Ok(imported_lists(&["C", "D"]))));
 
         assert_eq!(task.units(), 0);
+        assert!(app.pending_import.is_none());
         assert_eq!(list_names(&app), ["A", "B", "C", "D"]);
         assert!(app.dirty);
         assert!(app.autosave.number().is_some());
@@ -5710,14 +5839,199 @@ mod tests {
         assert!(app.list_form.is_some());
     }
 
-    // Temporary: until the app asks about a taken name, both lists are kept.
     #[test]
-    fn an_imported_list_with_a_taken_name_is_added_with_a_number() {
-        let mut app = app_with_two_lists();
+    fn a_taken_name_asks_and_changes_nothing() {
+        let app = app_with_an_import_question();
 
-        let _ = app.update(Message::ImportRead(Ok(imported_lists(&["A"]))));
+        assert!(app.pending_import.is_some());
+        assert_eq!(list_names(&app), ["A", "B"]);
+        assert!(!app.dirty);
+        assert!(app.autosave.number().is_none());
+    }
 
+    #[test]
+    fn cancelling_the_question_imports_nothing() {
+        let mut app = app_with_an_import_question();
+
+        let task = app.update(Message::ImportCancelled);
+
+        assert_eq!(task.units(), 0);
+        assert!(app.pending_import.is_none());
+        assert_eq!(list_names(&app), ["A", "B"]);
+        assert!(!app.dirty);
+        assert!(app.autosave.number().is_none());
+        assert_eq!(app.update(Message::ImportRequested).units(), 1);
+    }
+
+    #[test]
+    fn keeping_both_adds_the_imported_list_with_a_number() {
+        let mut app = app_with_an_import_question();
+
+        let _ = app.update(Message::ImportKeepBothChosen);
+
+        assert!(app.pending_import.is_none());
         assert_eq!(list_names(&app), ["A", "B", "A (2)"]);
+        assert!(app.dirty);
+        assert!(app.autosave.number().is_some());
+    }
+
+    #[test]
+    fn replacing_changes_the_content_of_the_list_and_keeps_its_id() {
+        let mut newer = ListManager::new();
+        let list_id = newer.add("A").unwrap();
+        let list = newer.get_mut_by_id(list_id).unwrap();
+        let column_id = list.add_column("New").unwrap();
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ListSelected(list_id));
+        let _ = app.update(Message::ImportRead(Ok(imported_from(&newer))));
+
+        let _ = app.update(Message::ImportReplaceChosen);
+
+        assert!(app.pending_import.is_none());
+        assert_eq!(list_names(&app), ["A", "B"]);
+        let replaced = app.lists.as_ref().unwrap().get_by_id(list_id).unwrap();
+        let column = replaced.get_column_by_id(column_id).unwrap();
+        assert_eq!(column.get_name(), "New");
+        assert_eq!(app.selected_list, Some(list_id));
+        assert!(matches!(app.current_screen, Screen::List));
+        assert!(app.dirty);
+        assert!(app.autosave.number().is_some());
+    }
+
+    #[test]
+    fn a_second_answer_does_nothing() {
+        let answers = [Message::ImportReplaceChosen, Message::ImportKeepBothChosen];
+
+        for first in &answers {
+            for second in &answers {
+                let case = format!("{first:?}, {second:?}");
+                let mut app = app_with_an_import_question();
+                let _ = app.update(first.clone());
+                let names = list_names(&app).join(", ");
+                let _ = app.update(Message::CreateListRequested);
+                app.dirty = false;
+                app.autosave.stop();
+
+                let task = app.update(second.clone());
+
+                assert_eq!(task.units(), 0, "{case}");
+                assert_eq!(list_names(&app).join(", "), names, "{case}");
+                assert!(app.list_form.is_some(), "{case}");
+                assert!(!app.dirty, "{case}");
+                assert!(app.autosave.number().is_none(), "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_replace_closes_what_holds_ids_of_the_old_content() {
+        let cases = [
+            (Message::ImportReplaceChosen, false),
+            (Message::ImportKeepBothChosen, true),
+        ];
+
+        for (answer, stays_open) in cases {
+            let case = format!("{answer:?}");
+            let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+            open_everything(&mut app, list_id, column_id, card_id);
+            let _ = app.update(Message::ImportRead(Ok(imported_lists(&["List"]))));
+
+            let _ = app.update(answer);
+
+            assert_eq!(open_forms_and_drag(&app), [stays_open; 6], "{case}");
+            assert_eq!(app.context_menu.is_some(), stays_open, "{case}");
+            assert_eq!(app.pending_action.is_some(), stays_open, "{case}");
+        }
+    }
+
+    #[test]
+    fn leaving_the_list_closes_the_forms_and_the_drag() {
+        let (_, list_id, ..) = app_with_a_card(WorkingMode::Normal);
+        let messages = [
+            Message::HomeOpened,
+            Message::SettingsOpened,
+            Message::ListSelected(list_id),
+        ];
+
+        for message in messages {
+            let case = format!("{message:?}");
+            let (mut app, list_id, column_id, card_id) = app_with_a_card(WorkingMode::Normal);
+            open_everything(&mut app, list_id, column_id, card_id);
+            assert_eq!(open_forms_and_drag(&app), [true; 6], "{case}");
+
+            let _ = app.update(message);
+
+            assert_eq!(open_forms_and_drag(&app), [false; 6], "{case}");
+            assert!(app.context_menu.is_some(), "{case}");
+            assert!(app.pending_action.is_some(), "{case}");
+        }
+    }
+
+    #[test]
+    fn no_import_starts_before_the_earlier_one_ends() {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ImportRequested);
+        let path = Some(PathBuf::from("import.json"));
+        let _ = app.update(Message::ImportPathChosen(path));
+
+        let while_reading = app.update(Message::ImportRequested);
+        let _ = app.update(Message::ImportRead(Ok(imported_lists(&["A"]))));
+        let while_asking = app.update(Message::ImportRequested);
+
+        assert_eq!(while_reading.units(), 0);
+        assert_eq!(while_asking.units(), 0);
+        assert!(app.file_dialog.is_none());
+        // An export does not wait for the import.
+        assert_eq!(app.update(Message::ExportAllRequested).units(), 1);
+    }
+
+    #[test]
+    fn another_import_starts_after_the_earlier_one_ends() {
+        let read = |name| Message::ImportRead(Ok(imported_lists(&[name])));
+        let error = Arc::new(TransferError::ListIdLimitReached);
+        let endings = [
+            vec![Message::ImportRead(Err(error))],
+            vec![read("C")],
+            vec![read("A"), Message::ImportCancelled],
+            vec![read("A"), Message::ImportReplaceChosen],
+            vec![read("A"), Message::ImportKeepBothChosen],
+        ];
+
+        for ending in endings {
+            let case = format!("{ending:?}");
+            let mut app = app_with_two_lists();
+            let _ = app.update(Message::ImportRequested);
+            let path = Some(PathBuf::from("import.json"));
+            let _ = app.update(Message::ImportPathChosen(path));
+
+            for message in ending {
+                let _ = app.update(message);
+            }
+
+            assert_eq!(app.update(Message::ImportRequested).units(), 1, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_failed_merge_after_an_answer_opens_the_dialog_and_changes_nothing() {
+        for answer in [Message::ImportReplaceChosen, Message::ImportKeepBothChosen] {
+            let case = format!("{answer:?}");
+            // The only list takes the last ID, and `B` needs a new one.
+            let mut lists: ListManager =
+                serde_json::from_str(r#"{"lists":{},"next_id":65535}"#).unwrap();
+            lists.add("A").unwrap();
+            let mut app = App::initial();
+            app.lists = Some(lists);
+            let _ = app.update(Message::ImportRead(Ok(imported_lists(&["A", "B"]))));
+
+            let _ = app.update(answer);
+
+            assert!(shows_import_dialog(&app), "{case}");
+            assert!(app.pending_import.is_none(), "{case}");
+            assert_eq!(list_names(&app), ["A"], "{case}");
+            assert!(!app.dirty, "{case}");
+            assert!(app.autosave.number().is_none(), "{case}");
+        }
     }
 
     #[test]

@@ -6,8 +6,9 @@
   Receives `names` (required, the conflicting names, each of them once; an empty
   array is rejected by the validator). With one name the title is "List already
   exists" and the message quotes the name; with more, the title is "Lists
-  already exist" and the message gives only their number. One answer covers
-  every conflict of the imported file. "Cancel" is the secondary variant,
+  already exist" and the message gives only the number of names, not of lists,
+  because a name may repeat within the file. One answer covers every conflict
+  of the imported file. "Cancel" is the secondary variant,
   "Replace" the danger one and "Keep both" the primary one. Holds no state of
   its own.
   Emits `choose` with "cancel", "replace" or "keep-both", passing the frame's
@@ -41,7 +42,7 @@ const title = computed(() => (single.value ? 'List already exists' : 'Lists alre
 const message = computed(() =>
   single.value
     ? `“${props.names[0]}” already exists. Replace it with the imported list, or keep both. Replacing cannot be undone.`
-    : `${props.names.length} imported lists have the names of existing lists. Replace the existing ones, or keep both. Replacing cannot be undone.`,
+    : `${props.names.length} names in the file are already used by your lists. Replace the existing lists, or keep both. Replacing cannot be undone.`,
 );
 
 const buttons = [

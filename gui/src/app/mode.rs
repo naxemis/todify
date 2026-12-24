@@ -31,7 +31,8 @@ impl WorkingMode {
 // The messages of an export pass: it changes no list and writes none of the
 // lists files. So does `ListMenuOpened`, because in read-only mode the menu of
 // a list holds only "Export"; the messages of its other items stay blocked.
-// The messages of an import are blocked, because it adds lists.
+// The messages of an import are blocked, because it adds or replaces lists.
+// Only `ImportCancelled` passes, like the other cancellations.
 // `ThemeSelected` passes: read-only mode changes the theme of its window, and
 // the save of the preferences checks the mode. After the window takes over the
 // lock, that theme stays and is saved with the next choice.
@@ -42,6 +43,8 @@ fn allowed_in_read_only(message: &Message) -> bool {
         Message::ImportRequested
         | Message::ImportPathChosen(_)
         | Message::ImportRead(_)
+        | Message::ImportReplaceChosen
+        | Message::ImportKeepBothChosen
         | Message::ColumnMenuOpened(..)
         | Message::CardMenuOpened(..)
         | Message::CreateListRequested
@@ -110,6 +113,7 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::ExportAllRequested
         | Message::ExportPathChosen(_)
         | Message::ListsExported(_)
+        | Message::ImportCancelled
         | Message::CursorMoved(_)
         | Message::ContextMenuClosed
         | Message::ListFormCancelled
@@ -146,6 +150,8 @@ mod tests {
             Message::ImportRequested,
             Message::ImportPathChosen(None),
             Message::ImportRead(Err(Arc::new(TransferError::ListIdLimitReached))),
+            Message::ImportReplaceChosen,
+            Message::ImportKeepBothChosen,
             Message::ColumnMenuOpened(1, 1),
             Message::CardMenuOpened(1, 1, 1),
             Message::CreateListRequested,
@@ -220,6 +226,7 @@ mod tests {
             Message::ExportAllRequested,
             Message::ExportPathChosen(None),
             Message::ListsExported(Ok(())),
+            Message::ImportCancelled,
             Message::SaveRequested,
             Message::AutosaveDue(1),
             Message::ErrorRetryRequested,
