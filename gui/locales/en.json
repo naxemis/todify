@@ -87,6 +87,66 @@
       "message": "Your changes are still here. Retry, or quit without saving them."
     }
   },
+  "list_name": {
+    "create_title": "New list",
+    "rename_title": "Rename list",
+    "placeholder": "List name"
+  },
+  "column_name": {
+    "create_title": "New column",
+    "rename_title": "Rename column",
+    "placeholder": "Column name"
+  },
+  "card_form": {
+    "create_title": "New card",
+    "edit_title": "Edit card",
+    "name_placeholder": "Card name",
+    "description_placeholder": "Description",
+    "date_placeholder": "YYYY-MM-DD"
+  },
+  "property_form": {
+    "create_title": "New property",
+    "edit_title": "Edit property",
+    "name_placeholder": "Property name",
+    "option_placeholder": "Option name",
+    "type_label": "Type",
+    "add_option": "Add option"
+  },
+  "properties": {
+    "title": "Properties",
+    "empty": "This list has no properties yet",
+    "add_property": "Add property"
+  },
+  "sort_form": {
+    "title": "Sort cards",
+    "property_label": "Property",
+    "direction_label": "Direction"
+  },
+  "property": {
+    "kinds": {
+      "text": "Text",
+      "number": "Number",
+      "date": "Date",
+      "priority": "Priority",
+      "checkbox": "Checkbox",
+      "choice": "Choice"
+    },
+    "priorities": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
+    "directions": {
+      "ascending": "Ascending",
+      "descending": "Descending"
+    },
+    "yes": "Yes",
+    "none": "None",
+    "no_options": "Add at least one option",
+    "empty_option_name": "Every option needs a name",
+    "invalid_number": "Enter a whole number",
+    "invalid_date": "Use the format YYYY-MM-DD"
+  },
   "details": {
     "more": "More details",
     "hide": "Hide details"
@@ -98,6 +158,12 @@
     "read_only": "Read-only",
     "work_anyway": "Work anyway",
     "cancel": "Cancel",
-    "save_and_close": "Save and close"
+    "save_and_close": "Save and close",
+    "create": "Create",
+    "save": "Save",
+    "rename": "Rename",
+    "edit": "Edit",
+    "close": "Close",
+    "apply": "Apply"
   }
 }

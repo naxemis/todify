@@ -10,6 +10,7 @@ use todify_core::models::list::List;
 use todify_core::models::property::Property;
 
 use crate::app::Message;
+use crate::locale::texts;
 use crate::overlays::dialog;
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
@@ -18,11 +19,12 @@ use crate::widgets::property::kind_label;
 /// The dialog for the properties of `list` on its backdrop: one row per
 /// property in the order of adding, then "Add property".
 pub(crate) fn view<'a>(palette: Palette, list: &'a List) -> Element<'a, Message> {
+    let catalog = texts();
     let properties = list.get_all_properties();
     let mut rows = column![].spacing(style::DIALOG_GAP);
 
     if properties.is_empty() {
-        let hint = text("This list has no properties yet")
+        let hint = text(&catalog.properties.empty)
             .size(style::FONT_SIZE_CAPTION)
             .style(move |_theme| style::text::secondary(palette));
 
@@ -37,16 +39,20 @@ pub(crate) fn view<'a>(palette: Palette, list: &'a List) -> Element<'a, Message>
     rows = rows.push(button::view(
         palette,
         Variant::Secondary,
-        "Add property",
+        &catalog.properties.add_property,
         true,
         Message::CreatePropertyRequested,
     ));
 
     let frame = dialog::view(
         palette,
-        "Properties",
+        &catalog.properties.title,
         rows.into(),
-        [("Close", Variant::Secondary, Message::PropertiesClosed)],
+        [(
+            catalog.actions.close.as_str(),
+            Variant::Secondary,
+            Message::PropertiesClosed,
+        )],
     );
 
     dialog::layer(palette, frame)
@@ -73,7 +79,7 @@ fn property_row<'a>(palette: Palette, property: &'a Property) -> Element<'a, Mes
         button::view(
             palette,
             Variant::Secondary,
-            "Edit",
+            &texts().actions.edit,
             false,
             Message::EditPropertyRequested(id)
         ),

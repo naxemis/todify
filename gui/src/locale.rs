@@ -20,6 +20,13 @@ pub(crate) struct Catalog {
     pub(crate) errors: Errors,
     pub(crate) warnings: Warnings,
     pub(crate) unsaved_changes: UnsavedChanges,
+    pub(crate) list_name: NameDialog,
+    pub(crate) column_name: NameDialog,
+    pub(crate) card_form: CardDialog,
+    pub(crate) property_form: PropertyDialog,
+    pub(crate) properties: PropertiesDialog,
+    pub(crate) sort_form: SortDialog,
+    pub(crate) property: PropertyTexts,
     pub(crate) details: Details,
     pub(crate) actions: Actions,
 }
@@ -117,6 +124,104 @@ pub(crate) struct UnsavedChanges {
     pub(crate) save_failed: Notice,
 }
 
+/// The texts of a dialog that names a new list or column, or renames one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NameDialog {
+    pub(crate) create_title: String,
+    pub(crate) rename_title: String,
+    pub(crate) placeholder: String,
+}
+
+/// The texts of the dialog that creates a card or edits one. The names of the
+/// property fields come from the list.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CardDialog {
+    pub(crate) create_title: String,
+    pub(crate) edit_title: String,
+    pub(crate) name_placeholder: String,
+    pub(crate) description_placeholder: String,
+    pub(crate) date_placeholder: String,
+}
+
+/// The texts of the dialog that creates a property or edits one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PropertyDialog {
+    pub(crate) create_title: String,
+    pub(crate) edit_title: String,
+    pub(crate) name_placeholder: String,
+    pub(crate) option_placeholder: String,
+    pub(crate) type_label: String,
+    pub(crate) add_option: String,
+}
+
+/// The texts of the dialog with the properties of a list.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PropertiesDialog {
+    pub(crate) title: String,
+    pub(crate) empty: String,
+    pub(crate) add_property: String,
+}
+
+/// The texts of the dialog that sorts the cards.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SortDialog {
+    pub(crate) title: String,
+    pub(crate) property_label: String,
+    pub(crate) direction_label: String,
+}
+
+/// The words for card properties that more than one place can use.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PropertyTexts {
+    pub(crate) kinds: KindLabels,
+    pub(crate) priorities: PriorityLabels,
+    pub(crate) directions: DirectionLabels,
+    /// What a card shows for a checked box.
+    pub(crate) yes: String,
+    /// The label of the entry that chooses nothing: a card without a value, or
+    /// a list without a sorting.
+    pub(crate) none: String,
+    pub(crate) no_options: String,
+    pub(crate) empty_option_name: String,
+    pub(crate) invalid_number: String,
+    pub(crate) invalid_date: String,
+}
+
+/// The names of the property types.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct KindLabels {
+    pub(crate) text: String,
+    pub(crate) number: String,
+    pub(crate) date: String,
+    pub(crate) priority: String,
+    pub(crate) checkbox: String,
+    pub(crate) choice: String,
+}
+
+/// The names of the priorities.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PriorityLabels {
+    pub(crate) low: String,
+    pub(crate) medium: String,
+    pub(crate) high: String,
+}
+
+/// The names of the sort directions.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DirectionLabels {
+    pub(crate) ascending: String,
+    pub(crate) descending: String,
+}
+
 /// The labels of the switch that shows or hides a technical detail.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -136,6 +241,12 @@ pub(crate) struct Actions {
     pub(crate) work_anyway: String,
     pub(crate) cancel: String,
     pub(crate) save_and_close: String,
+    pub(crate) create: String,
+    pub(crate) save: String,
+    pub(crate) rename: String,
+    pub(crate) edit: String,
+    pub(crate) close: String,
+    pub(crate) apply: String,
 }
 
 const ENGLISH: &str = include_str!("../locales/en.json");
