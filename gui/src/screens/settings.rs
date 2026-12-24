@@ -11,6 +11,7 @@ use iced::widget::{column, row, scrollable, text};
 use iced::{Element, Length, alignment};
 
 use crate::app::Message;
+use crate::locale::{fill, texts};
 use crate::style::{self, Palette, ThemeId};
 use crate::widgets::button::{self, Variant};
 use crate::widgets::dropdown;
@@ -22,7 +23,9 @@ pub(crate) fn view<'a>(
     theme: ThemeId,
     data_path: Option<&Path>,
 ) -> Element<'a, Message> {
-    let title = text("Settings")
+    let catalog = texts();
+
+    let title = text(&catalog.settings.title)
         .size(style::FONT_SIZE_SCREEN_TITLE)
         .font(style::FONT_SEMIBOLD);
 
@@ -30,7 +33,7 @@ pub(crate) fn view<'a>(
         button::view(
             palette,
             Variant::Secondary,
-            "← Back",
+            &catalog.settings.back,
             false,
             Message::SettingsClosed
         ),
@@ -46,8 +49,8 @@ pub(crate) fn view<'a>(
         Message::ThemeSelected,
         style::DROPDOWN_WIDTH,
     );
-    let mut sections =
-        column![section(palette, "Theme", theme_dropdown)].spacing(style::SETTINGS_SECTION_GAP);
+    let mut sections = column![section(palette, &catalog.settings.theme, theme_dropdown)]
+        .spacing(style::SETTINGS_SECTION_GAP);
 
     if let Some(path) = data_path {
         // A path may have no spaces, so it also wraps between characters.
@@ -55,13 +58,13 @@ pub(crate) fn view<'a>(
             .size(style::FONT_SIZE_BODY)
             .wrapping(text::Wrapping::WordOrGlyph);
 
-        sections = sections.push(section(palette, "Data file", path));
+        sections = sections.push(section(palette, &catalog.settings.data_file, path));
     }
 
-    let version = text(concat!("Todify ", env!("CARGO_PKG_VERSION")))
+    let version = text(version_text())
         .size(style::FONT_SIZE_BODY)
         .style(move |_theme| style::text::secondary(palette));
-    let sections = sections.push(section(palette, "About", version));
+    let sections = sections.push(section(palette, &catalog.settings.about, version));
 
     // No height of `Fill` inside: a `scrollable` gives its content as much
     // height as it asks for.
@@ -91,4 +94,25 @@ fn section<'a>(
     column![label, content.into()]
         .spacing(style::SETTINGS_LABEL_GAP)
         .into()
+}
+
+/// The name and the version of this build, for the "About" section.
+fn version_text() -> String {
+    fill(
+        &texts().settings.version,
+        &[("version", env!("CARGO_PKG_VERSION"))],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_version_text_names_the_package_version() {
+        assert_eq!(
+            version_text(),
+            concat!("Todify ", env!("CARGO_PKG_VERSION"))
+        );
+    }
 }

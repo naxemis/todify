@@ -9,6 +9,62 @@
     "loading": "Loading lists…",
     "open_lists": "Open lists"
   },
+  "home": {
+    "title": "Lists",
+    "import": "Import",
+    "export_all": "Export all",
+    "new_list": "New list",
+    "hint": "Select a list in the sidebar to start working",
+    "options_hint": "Right-click a list for options",
+    "empty": "No lists yet",
+    "create_first_list": "Create your first list",
+    "summary": {
+      "lists": {
+        "one": "{count} list",
+        "other": "{count} lists"
+      },
+      "columns": {
+        "one": "{count} column",
+        "other": "{count} columns"
+      },
+      "cards": {
+        "one": "{count} card",
+        "other": "{count} cards"
+      },
+      "separator": " · "
+    }
+  },
+  "list": {
+    "sort": "Sort",
+    "sorted_ascending": "Sorted ↑",
+    "sorted_descending": "Sorted ↓",
+    "properties": "Properties",
+    "empty": "Select a list from the sidebar"
+  },
+  "settings": {
+    "title": "Settings",
+    "back": "← Back",
+    "theme": "Theme",
+    "data_file": "Data file",
+    "about": "About",
+    "version": "Todify {version}"
+  },
+  "sidebar": {
+    "home": "Home",
+    "settings": "Settings",
+    "empty": "No lists yet"
+  },
+  "table": {
+    "add_card": "Add card",
+    "add_column": "Add column"
+  },
+  "read_only_label": "Read-only",
+  "themes": {
+    "dark_blue": "Dark Blue",
+    "light": "Light",
+    "graphite": "Graphite",
+    "high_contrast": "High Contrast"
+  },
   "error_details": {
     "path_and_source": "{path}: {source}",
     "data_directory_not_found": "The system data folder could not be found.",

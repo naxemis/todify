@@ -40,6 +40,7 @@ use todify_core::models::list::List;
 use todify_core::models::property::Property;
 
 use crate::app::{Drag, Message};
+use crate::locale::texts;
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
 use crate::widgets::property::value_text;
@@ -391,7 +392,7 @@ fn board_column<'a>(
     let add_card = button::view(
         palette,
         variant,
-        "Add card",
+        &texts().table.add_card,
         true,
         Message::CreateCardRequested(list_id, column_id),
     );
@@ -418,7 +419,7 @@ fn add_column_box<'a>(palette: Palette, list_id: u16) -> Element<'a, Message> {
     let add_column = button::view(
         palette,
         Variant::Secondary,
-        "Add column",
+        &texts().table.add_column,
         true,
         Message::CreateColumnRequested(list_id),
     );

@@ -13,6 +13,7 @@ use todify_core::models::card_sort::{CardSort, SortDirection};
 use todify_core::models::list::List;
 
 use crate::app::{Drag, Message};
+use crate::locale::texts;
 use crate::screens::{read_only_label, sidebar_layout};
 use crate::style::{self, Palette};
 use crate::widgets::{button, table};
@@ -80,7 +81,7 @@ fn header<'a>(palette: Palette, list: &'a List, read_only: bool) -> Element<'a, 
 
         line = line.push(button::compact(
             palette,
-            "Properties",
+            &texts().list.properties,
             Message::PropertiesRequested(list.get_id()),
         ));
     }
@@ -96,16 +97,18 @@ fn header<'a>(palette: Palette, list: &'a List, read_only: bool) -> Element<'a, 
 
 /// The label of the sort button. It has no property name, which can be long.
 fn sort_label(sort: Option<CardSort>) -> &'static str {
+    let labels = &texts().list;
+
     match sort.map(|sort| sort.direction) {
-        None => "Sort",
-        Some(SortDirection::Ascending) => "Sorted ↑",
-        Some(SortDirection::Descending) => "Sorted ↓",
+        None => &labels.sort,
+        Some(SortDirection::Ascending) => &labels.sorted_ascending,
+        Some(SortDirection::Descending) => &labels.sorted_descending,
     }
 }
 
 /// Shown when no list is selected.
 fn empty_state<'a>(palette: Palette) -> Element<'a, Message> {
-    let hint = text("Select a list from the sidebar")
+    let hint = text(&texts().list.empty)
         .size(style::FONT_SIZE_CAPTION)
         .style(move |_theme| style::text::secondary(palette));
 

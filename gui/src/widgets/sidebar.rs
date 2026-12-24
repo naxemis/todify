@@ -10,6 +10,7 @@ use todify_core::managers::list_manager::ListManager;
 use todify_core::models::list::List;
 
 use crate::app::Message;
+use crate::locale::texts;
 use crate::style::{self, Palette};
 use crate::widgets::button::{self as text_button, Variant};
 
@@ -42,7 +43,7 @@ pub(crate) fn view<'a>(
         text_button::view(
             palette,
             Variant::Secondary,
-            "Home",
+            &texts().sidebar.home,
             true,
             Message::HomeOpened
         ),
@@ -52,7 +53,7 @@ pub(crate) fn view<'a>(
         text_button::view(
             palette,
             Variant::Secondary,
-            "Settings",
+            &texts().sidebar.settings,
             true,
             Message::SettingsOpened
         ),
@@ -95,7 +96,7 @@ fn row<'a>(palette: Palette, list: &'a List, selected: bool) -> Element<'a, Mess
 
 /// A row that cannot be clicked, shown when there are no lists.
 fn empty_row<'a>(palette: Palette) -> Element<'a, Message> {
-    let label = text("No lists yet")
+    let label = text(&texts().sidebar.empty)
         .size(style::FONT_SIZE_CAPTION)
         .style(move |_theme| style::text::secondary(palette));
 

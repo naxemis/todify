@@ -36,6 +36,8 @@ pub mod text_field;
 use iced::{Color, Font, Shadow, Vector, color, font::Weight};
 use serde::{Deserialize, Serialize};
 
+use crate::locale::texts;
+
 // Spacing and sizes (theme-independent)
 
 /// Content inset from the window edge.
@@ -402,11 +404,13 @@ impl ThemeId {
 
     /// The name of this theme shown to the user.
     pub fn label(self) -> &'static str {
+        let names = &texts().themes;
+
         match self {
-            ThemeId::DarkBlue => "Dark Blue",
-            ThemeId::Light => "Light",
-            ThemeId::Graphite => "Graphite",
-            ThemeId::HighContrast => "High Contrast",
+            ThemeId::DarkBlue => &names.dark_blue,
+            ThemeId::Light => &names.light,
+            ThemeId::Graphite => &names.graphite,
+            ThemeId::HighContrast => &names.high_contrast,
         }
     }
 }

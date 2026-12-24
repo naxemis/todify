@@ -16,6 +16,15 @@ pub(crate) struct Catalog {
     pub(crate) app_name: String,
     pub(crate) window: Window,
     pub(crate) welcome: Welcome,
+    pub(crate) home: Home,
+    pub(crate) list: ListScreen,
+    pub(crate) settings: Settings,
+    pub(crate) sidebar: Sidebar,
+    pub(crate) table: Table,
+    /// The state that a screen header names in read-only mode. The button that
+    /// leads there is `actions.read_only`.
+    pub(crate) read_only_label: String,
+    pub(crate) themes: ThemeLabels,
     pub(crate) error_details: ErrorDetails,
     pub(crate) errors: Errors,
     pub(crate) warnings: Warnings,
@@ -48,6 +57,82 @@ pub(crate) struct Welcome {
     pub(crate) tagline: String,
     pub(crate) loading: String,
     pub(crate) open_lists: String,
+}
+
+/// The texts of the Home screen.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Home {
+    pub(crate) title: String,
+    pub(crate) import: String,
+    pub(crate) export_all: String,
+    pub(crate) new_list: String,
+    pub(crate) hint: String,
+    pub(crate) options_hint: String,
+    pub(crate) empty: String,
+    pub(crate) create_first_list: String,
+    pub(crate) summary: Summary,
+}
+
+/// The counts of all lists, columns and cards, with `separator` between them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Summary {
+    pub(crate) lists: Plural,
+    pub(crate) columns: Plural,
+    pub(crate) cards: Plural,
+    pub(crate) separator: String,
+}
+
+/// The texts of the List screen. The sort button has one label for each state of
+/// the sorting.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListScreen {
+    pub(crate) sort: String,
+    pub(crate) sorted_ascending: String,
+    pub(crate) sorted_descending: String,
+    pub(crate) properties: String,
+    pub(crate) empty: String,
+}
+
+/// The texts of the Settings screen. `version` is a template for `fill`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Settings {
+    pub(crate) title: String,
+    pub(crate) back: String,
+    pub(crate) theme: String,
+    pub(crate) data_file: String,
+    pub(crate) about: String,
+    pub(crate) version: String,
+}
+
+/// The texts of the sidebar.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Sidebar {
+    pub(crate) home: String,
+    pub(crate) settings: String,
+    pub(crate) empty: String,
+}
+
+/// The texts of the board of a list.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Table {
+    pub(crate) add_card: String,
+    pub(crate) add_column: String,
+}
+
+/// The names of the themes.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ThemeLabels {
+    pub(crate) dark_blue: String,
+    pub(crate) light: String,
+    pub(crate) graphite: String,
+    pub(crate) high_contrast: String,
 }
 
 /// The technical details behind "More details" of an error dialog or a toast.
