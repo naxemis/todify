@@ -12,9 +12,10 @@ use crate::screens::{read_only_label, sidebar_layout};
 use crate::style::{self, Palette};
 use crate::widgets::button::{self, Variant};
 
-/// The header and, under it, the hint or the empty state. Naming a list happens
-/// in the list name dialog, not here. With `read_only` the header shows the
-/// "Read-only" label instead of "New list", and nothing offers an edit.
+/// The header and, under it, the hint or the empty state. While there are lists,
+/// the header has "Export all" and "New list". Naming a list happens in the list
+/// name dialog, not here. With `read_only` the header shows the "Read-only"
+/// label instead of those buttons, and nothing offers an edit.
 pub(crate) fn view<'a>(
     palette: Palette,
     lists: &'a ListManager,
@@ -34,13 +35,21 @@ pub(crate) fn view<'a>(
     if read_only {
         header = header.push(read_only_label(palette));
     } else if has_lists {
-        header = header.push(button::view(
+        let export_all = button::view(
+            palette,
+            Variant::Secondary,
+            "Export all",
+            false,
+            Message::ExportAllRequested,
+        );
+        let new_list = button::view(
             palette,
             Variant::Primary,
             "New list",
             false,
             Message::CreateListRequested,
-        ));
+        );
+        header = header.push(export_all).push(new_list);
     }
 
     let block = if has_lists {

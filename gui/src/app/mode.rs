@@ -28,6 +28,8 @@ impl WorkingMode {
 
 /// Whether `message` can do no harm in read-only mode. Every variant is listed,
 /// so a new one does not compile without a decision.
+// The messages of an export pass: it changes no list and writes none of the
+// lists files.
 // `ThemeSelected` passes: read-only mode changes the theme of its window, and
 // the save of the preferences checks the mode. After the window takes over the
 // lock, that theme stays and is saved with the next choice.
@@ -99,6 +101,10 @@ fn allowed_in_read_only(message: &Message) -> bool {
         | Message::SettingsClosed
         | Message::ThemeSelected(_)
         | Message::ListSelected(_)
+        | Message::ExportListRequested(_)
+        | Message::ExportAllRequested
+        | Message::ExportPathChosen(_)
+        | Message::ListsExported(_)
         | Message::CursorMoved(_)
         | Message::ContextMenuClosed
         | Message::ListFormCancelled
@@ -200,6 +206,10 @@ mod tests {
             Message::RefreshRequested,
             Message::AutoRefreshDue,
             Message::ListsRefreshed(Ok(LoadOutcome::Missing), None),
+            Message::ExportListRequested(1),
+            Message::ExportAllRequested,
+            Message::ExportPathChosen(None),
+            Message::ListsExported(Ok(())),
             Message::SaveRequested,
             Message::AutosaveDue(1),
             Message::ErrorRetryRequested,

@@ -3,6 +3,7 @@
 
 mod autosave;
 mod mode;
+mod transfer;
 mod warnings;
 
 use iced::widget::{container, mouse_area, operation, space, stack, text_editor};
@@ -17,7 +18,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use todify_core::errors::property_error::PropertyError;
 use todify_core::errors::storage_error::StorageError;
+use todify_core::errors::transfer_error::TransferError;
 use todify_core::helpers::directory_sync::DirectorySync;
+use todify_core::helpers::list_transfer::export_lists;
 use todify_core::helpers::load_outcome::LoadOutcome;
 use todify_core::helpers::local_storage::LocalStorage;
 use todify_core::managers::list_manager::ListManager;
@@ -133,6 +136,15 @@ pub enum Message {
     ListFormCancelled,
     /// The user chose "Delete" in the context menu; holds the list ID.
     DeleteListRequested(u16),
+    /// The user chose "Export" in the context menu; holds the list ID.
+    ExportListRequested(u16),
+    /// The user clicked "Export all" on Home.
+    ExportAllRequested,
+    /// The save dialog of an export closed; holds the chosen path, `None`
+    /// when the user cancelled it.
+    ExportPathChosen(Option<PathBuf>),
+    /// The write of an export ended.
+    ListsExported(Result<(), Arc<TransferError>>),
     /// The user clicked "Add column"; holds the list ID.
     CreateColumnRequested(u16),
     /// The user right-clicked a column name; holds the list ID first and the
@@ -264,6 +276,8 @@ enum Error {
     ListsLoadFailed(Arc<StorageError>),
     /// The lists could not be saved; the changes are only in memory.
     ListsSaveFailed(Arc<StorageError>),
+    /// The export that the user asked for wrote no file.
+    ListsExportFailed(Arc<TransferError>),
 }
 
 /// The state of the open error dialog.
@@ -502,6 +516,12 @@ pub(crate) enum PendingAction {
     DeletePropertyOptions { card_count: usize },
 }
 
+/// What the open file dialog of the system is for.
+enum FileDialog {
+    /// Holds the lists to export, as they were when the user asked.
+    Export(ListManager),
+}
+
 /// The open question about unsaved changes, asked before the window closes.
 struct CloseQuestion {
     /// The ID of the window to close.
@@ -605,6 +625,10 @@ pub struct App {
     pending_action: Option<PendingAction>,
     /// The column or card being dragged, from the press on it to the release.
     drag: Option<Drag>,
+    /// The file dialog of the system, from the request for it to its answer.
+    /// Only one may be open, because not every system blocks the window under
+    /// it.
+    file_dialog: Option<FileDialog>,
 }
 
 impl App {
@@ -651,6 +675,7 @@ impl App {
             context_menu: None,
             pending_action: None,
             drag: None,
+            file_dialog: None,
         }
     }
 
@@ -848,6 +873,8 @@ impl App {
             Message::ErrorRetryRequested => {
                 match self.current_error.take().map(|open| open.error) {
                     Some(Error::ListsSaveFailed(_)) => self.requested_save_task(),
+                    // Its dialog has no "Retry": the user starts an export anew.
+                    Some(Error::ListsExportFailed(_)) => Task::none(),
                     Some(
                         Error::DataFolderUnavailable(_)
                         | Error::LockedByAnotherInstance(_)
@@ -990,6 +1017,15 @@ impl App {
             Message::DeleteListRequested(list_id) => {
                 self.context_menu = None;
                 self.pending_action = Some(PendingAction::DeleteList(list_id));
+                Task::none()
+            }
+            Message::ExportListRequested(list_id) => self.request_list_export(list_id),
+            Message::ExportAllRequested => self.request_export_of_all(),
+            Message::ExportPathChosen(path) => self.export_task(path),
+            // The file is where the user put it, so there is nothing to tell.
+            Message::ListsExported(Ok(())) => Task::none(),
+            Message::ListsExported(Err(error)) => {
+                self.current_error = Some(OpenError::new(Error::ListsExportFailed(error)));
                 Task::none()
             }
             Message::CreateColumnRequested(list_id) => {
@@ -1393,11 +1429,16 @@ impl App {
 
         if let Some(menu) = &self.context_menu {
             let items = match menu.target {
-                MenuTarget::List(list_id) => [
+                MenuTarget::List(list_id) => vec![
                     (
                         "Rename",
                         context_menu::ItemKind::Normal,
                         Message::RenameListRequested(list_id),
+                    ),
+                    (
+                        "Export",
+                        context_menu::ItemKind::Normal,
+                        Message::ExportListRequested(list_id),
                     ),
                     (
                         "Delete",
@@ -1405,7 +1446,7 @@ impl App {
                         Message::DeleteListRequested(list_id),
                     ),
                 ],
-                MenuTarget::Column { list_id, column_id } => [
+                MenuTarget::Column { list_id, column_id } => vec![
                     (
                         "Rename",
                         context_menu::ItemKind::Normal,
@@ -1421,7 +1462,7 @@ impl App {
                     list_id,
                     column_id,
                     card_id,
-                } => [
+                } => vec![
                     (
                         "Edit",
                         context_menu::ItemKind::Normal,
@@ -1595,6 +1636,15 @@ impl App {
                 Message::ErrorDetailsToggled,
                 startup_error_buttons(),
             )),
+            Error::ListsExportFailed(transfer_error) => Some(error::view(
+                palette,
+                "Could not export lists",
+                "Nothing was exported. Check the folder and try again.",
+                Some(transfer_error_detail(transfer_error)),
+                expanded,
+                Message::ErrorDetailsToggled,
+                [("Dismiss", Variant::Secondary, Message::ErrorDismissed)],
+            )),
         }
     }
 
@@ -1637,6 +1687,66 @@ impl App {
             self.mark_changed();
             self.list_form = None;
         }
+    }
+
+    /// Closes the context menu and asks where to export the list, with a file
+    /// name from its name. Does nothing more when the list does not exist.
+    fn request_list_export(&mut self, list_id: u16) -> Task<Message> {
+        self.context_menu = None;
+
+        let Some(lists) = &self.lists else {
+            return Task::none();
+        };
+
+        let (Some(list), Some(only_this_list)) =
+            (lists.get_by_id(list_id), lists.with_only(list_id))
+        else {
+            return Task::none();
+        };
+
+        let file_name = transfer::list_file_name(list.get_name());
+
+        self.export_dialog_task(only_this_list, file_name)
+    }
+
+    /// Asks where to export all lists. Does nothing without lists.
+    fn request_export_of_all(&mut self) -> Task<Message> {
+        let Some(lists) = self
+            .lists
+            .as_ref()
+            .filter(|lists| !lists.get_all().is_empty())
+        else {
+            return Task::none();
+        };
+
+        self.export_dialog_task(lists.clone(), transfer::ALL_LISTS_FILE_NAME.to_owned())
+    }
+
+    /// Opens the save dialog with `file_name` suggested and keeps `lists` for
+    /// its answer. Does nothing while a file dialog is open.
+    fn export_dialog_task(&mut self, lists: ListManager, file_name: String) -> Task<Message> {
+        if self.file_dialog.is_some() {
+            return Task::none();
+        }
+
+        self.file_dialog = Some(FileDialog::Export(lists));
+
+        transfer::save_dialog(file_name).map(Message::ExportPathChosen)
+    }
+
+    /// Starts writing the lists that the save dialog was opened for to `path`
+    /// in the background. Without a path, so after a cancelled dialog, nothing
+    /// is written. An export is no change of the lists and no save of them.
+    fn export_task(&mut self, path: Option<PathBuf>) -> Task<Message> {
+        // `take` comes first, so a cancelled dialog is forgotten too.
+        let (Some(FileDialog::Export(lists)), Some(path)) = (self.file_dialog.take(), path) else {
+            return Task::none();
+        };
+
+        Task::perform(
+            async move { export_lists(&lists, &path).map_err(Arc::new) },
+            Message::ListsExported,
+        )
     }
 
     /// Closes the context menu and opens the column name dialog with the
@@ -2728,6 +2838,29 @@ fn error_detail(error: &StorageError) -> String {
         ),
         StorageError::LockedByAnotherInstance { path } => {
             format!("{}: locked by another instance", path.display())
+        }
+    }
+}
+
+/// The technical detail of `error`, a failed move of lists to or from a file,
+/// which the error dialog hides behind "More details".
+// Full Release (app/errors): these texts move to the message catalog.
+fn transfer_error_detail(error: &TransferError) -> String {
+    match error {
+        TransferError::Storage(storage_error) => error_detail(storage_error),
+        TransferError::InsideDataDirectory { path } => format!(
+            "{}: an export cannot go into the data folder of Todify",
+            path.display()
+        ),
+        TransferError::NoLists { path } => {
+            format!("{}: the file holds no list", path.display())
+        }
+        TransferError::InconsistentLists { path } => format!(
+            "{}: the lists in the file contradict themselves",
+            path.display()
+        ),
+        TransferError::ListIdLimitReached => {
+            "There are not enough list IDs left for the imported lists.".to_owned()
         }
     }
 }
@@ -4999,6 +5132,196 @@ mod tests {
         assert_eq!(task.units(), 0);
         assert_eq!(app.mode, WorkingMode::ReadOnly);
         assert!(app.local_storage.is_none());
+    }
+
+    /// An app in normal mode with the lists `A` (ID 0) and `B` (ID 1).
+    fn app_with_two_lists() -> App {
+        let mut lists = ListManager::new();
+        lists.add("A").unwrap();
+        lists.add("B").unwrap();
+
+        let mut app = App::initial();
+        app.lists = Some(lists);
+
+        app
+    }
+
+    /// The IDs and names of the lists that the open save dialog of `app` is for.
+    /// `None` without that dialog.
+    fn lists_to_export(app: &App) -> Option<Vec<(u16, &str)>> {
+        let FileDialog::Export(lists) = app.file_dialog.as_ref()?;
+
+        Some(
+            lists
+                .get_all()
+                .into_iter()
+                .map(|list| (list.get_id(), list.get_name()))
+                .collect(),
+        )
+    }
+
+    // The tasks of the export tests are dropped without running, so no dialog
+    // opens and no file is written.
+
+    #[test]
+    fn exporting_a_list_closes_the_menu_and_keeps_only_that_list() {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ListMenuOpened(1));
+
+        let task = app.update(Message::ExportListRequested(1));
+
+        assert_eq!(task.units(), 1);
+        assert!(app.context_menu.is_none());
+        assert_eq!(lists_to_export(&app), Some(vec![(1, "B")]));
+    }
+
+    #[test]
+    fn exporting_all_keeps_every_list() {
+        let mut app = app_with_two_lists();
+
+        let task = app.update(Message::ExportAllRequested);
+
+        assert_eq!(task.units(), 1);
+        assert_eq!(lists_to_export(&app), Some(vec![(0, "A"), (1, "B")]));
+    }
+
+    #[test]
+    fn a_missing_list_or_an_empty_app_opens_no_save_dialog() {
+        let mut empty = App::initial();
+        empty.lists = Some(ListManager::new());
+        let cases = [
+            (app_with_two_lists(), Message::ExportListRequested(7)),
+            (empty, Message::ExportAllRequested),
+            (App::initial(), Message::ExportListRequested(0)),
+            (App::initial(), Message::ExportAllRequested),
+        ];
+
+        for (mut app, message) in cases {
+            let case = format!("{message:?}");
+
+            let task = app.update(message);
+
+            assert_eq!(task.units(), 0, "{case}");
+            assert!(app.file_dialog.is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn a_second_request_changes_nothing_while_the_save_dialog_is_open() {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ExportListRequested(1));
+
+        for message in [Message::ExportAllRequested, Message::ExportListRequested(0)] {
+            let case = format!("{message:?}");
+
+            let task = app.update(message);
+
+            assert_eq!(task.units(), 0, "{case}");
+            assert_eq!(lists_to_export(&app), Some(vec![(1, "B")]), "{case}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_path_starts_the_export_and_forgets_the_dialog() {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ExportAllRequested);
+        let path = Some(PathBuf::from("export.json"));
+
+        let task = app.update(Message::ExportPathChosen(path));
+
+        assert_eq!(task.units(), 1);
+        assert!(app.file_dialog.is_none());
+    }
+
+    #[test]
+    fn a_cancelled_save_dialog_shows_no_error_and_another_can_open() {
+        let mut app = app_with_two_lists();
+        let _ = app.update(Message::ExportAllRequested);
+
+        let task = app.update(Message::ExportPathChosen(None));
+
+        assert_eq!(task.units(), 0);
+        assert!(app.file_dialog.is_none());
+        assert!(app.current_error.is_none());
+        assert_eq!(app.update(Message::ExportAllRequested).units(), 1);
+    }
+
+    #[test]
+    fn a_failed_export_opens_its_dialog_until_dismissed() {
+        let mut app = app_with_two_lists();
+        let error = Arc::new(TransferError::InsideDataDirectory {
+            path: PathBuf::from("lists.json"),
+        });
+
+        let _ = app.update(Message::ListsExported(Err(error)));
+
+        assert!(matches!(
+            app.current_error,
+            Some(OpenError {
+                error: Error::ListsExportFailed(_),
+                details_expanded: false,
+            })
+        ));
+
+        let _ = app.update(Message::ErrorDismissed);
+
+        assert!(app.current_error.is_none());
+    }
+
+    #[test]
+    fn an_export_is_no_change_and_starts_no_autosave() {
+        let failed = Err(Arc::new(TransferError::ListIdLimitReached));
+
+        for result in [Ok(()), failed] {
+            let case = format!("{result:?}");
+            let mut app = app_with_two_lists();
+            let _ = app.update(Message::ExportAllRequested);
+            let path = Some(PathBuf::from("export.json"));
+            let _ = app.update(Message::ExportPathChosen(path));
+            let succeeded = result.is_ok();
+
+            let task = app.update(Message::ListsExported(result));
+
+            assert_eq!(task.units(), 0, "{case}");
+            assert_eq!(app.current_error.is_none(), succeeded, "{case}");
+            assert!(!app.dirty, "{case}");
+            assert!(app.autosave.number().is_none(), "{case}");
+            assert!(!app.save_in_progress, "{case}");
+        }
+    }
+
+    #[test]
+    fn every_transfer_error_has_its_detail() {
+        let path = || PathBuf::from("export.json");
+        let cases = [
+            (
+                TransferError::Storage(StorageError::Io {
+                    path: path(),
+                    source: io::Error::other("Permission denied"),
+                }),
+                "export.json: Permission denied",
+            ),
+            (
+                TransferError::InsideDataDirectory { path: path() },
+                "export.json: an export cannot go into the data folder of Todify",
+            ),
+            (
+                TransferError::NoLists { path: path() },
+                "export.json: the file holds no list",
+            ),
+            (
+                TransferError::InconsistentLists { path: path() },
+                "export.json: the lists in the file contradict themselves",
+            ),
+            (
+                TransferError::ListIdLimitReached,
+                "There are not enough list IDs left for the imported lists.",
+            ),
+        ];
+
+        for (error, detail) in cases {
+            assert_eq!(transfer_error_detail(&error), detail);
+        }
     }
 
     /// The IDs of the properties of [`app_with_every_property`].
