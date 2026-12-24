@@ -536,7 +536,7 @@ impl LocalStorage {
     /// Returns [`StorageError::Deserialization`] if the data is not valid JSON or does not
     /// match the list format, or [`StorageError::UnsupportedFormatVersion`] if the version
     /// differs from [`Self::FORMAT_VERSION`]. `path` is used only for the error.
-    fn parse_lists_bytes(path: &Path, data: &[u8]) -> Result<ListManager, StorageError> {
+    pub(super) fn parse_lists_bytes(path: &Path, data: &[u8]) -> Result<ListManager, StorageError> {
         let mut document: serde_json::Value =
             serde_json::from_slice(data).map_err(|source| StorageError::Deserialization {
                 path: path.to_path_buf(),

@@ -443,6 +443,17 @@ impl List {
         let target_column = self.get_column_by_id_mut(target_column_id).unwrap();
         target_column.insert_card(removed_card, target_place)
     }
+
+    /// Whether the name is not empty and the columns and the property definitions are
+    /// consistent.
+    ///
+    /// The card values and the sorting are not checked against the definitions: a value
+    /// that no definition matches and sorting by a missing property are tolerated.
+    pub(crate) fn is_consistent(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.column_manager.is_consistent()
+            && self.property_manager.is_consistent()
+    }
 }
 
 #[cfg(test)]

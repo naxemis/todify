@@ -186,6 +186,29 @@ impl Property {
 
         Ok((options, next_option_id))
     }
+
+    /// Whether the name and the option names are not empty, the option IDs are unique and
+    /// below `next_option_id`, and there are options exactly for [`PropertyKind::Choice`].
+    pub(crate) fn is_consistent(&self) -> bool {
+        let has_fitting_options = match self.kind {
+            PropertyKind::Choice => !self.options.is_empty(),
+            PropertyKind::Text
+            | PropertyKind::Number
+            | PropertyKind::Date
+            | PropertyKind::Priority
+            | PropertyKind::Bool => self.options.is_empty(),
+        };
+        let mut ids = BTreeSet::new();
+
+        !self.name.trim().is_empty()
+            && has_fitting_options
+            && self.options.iter().all(|option| {
+                // `insert` returns `false` if the ID is already in the set.
+                !option.name.trim().is_empty()
+                    && u32::from(option.id) < self.next_option_id
+                    && ids.insert(option.id)
+            })
+    }
 }
 
 #[cfg(test)]

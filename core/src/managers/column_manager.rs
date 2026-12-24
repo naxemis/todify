@@ -163,6 +163,21 @@ impl ColumnManager {
 
         Ok(new_place)
     }
+
+    /// Whether the places of the columns are `0..len`, each used once, and every column is
+    /// consistent, is stored under its own ID, and has an ID below `next_id`.
+    pub(crate) fn is_consistent(&self) -> bool {
+        // `get_all` is ordered by place.
+        let places = self
+            .get_all()
+            .into_iter()
+            .map(|column| usize::from(column.get_place()));
+
+        places.eq(0..self.columns.len())
+            && self.columns.iter().all(|(&id, column)| {
+                column.get_id() == id && u16::from(id) < self.next_id && column.is_consistent()
+            })
+    }
 }
 
 impl Default for ColumnManager {

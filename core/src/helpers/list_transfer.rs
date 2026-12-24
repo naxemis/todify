@@ -1,14 +1,32 @@
 // Copyright (c) 2026 naxemis
 // AGPL 3.0
 
+use crate::errors::storage_error::StorageError;
 use crate::errors::transfer_error::TransferError;
 use crate::helpers::local_storage::LocalStorage;
 use crate::managers::list_manager::ListManager;
 use dirs::data_dir;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// Appended to the name of the export target to get the name of the temporary file.
 const TEMP_SUFFIX: &str = ".todify-tmp";
+
+/// Lists read from a file and found consistent. Only [`read_lists`] creates this, so lists
+/// that were not checked cannot take its place.
+#[derive(Clone)]
+pub struct ImportedLists {
+    list_manager: ListManager,
+}
+
+impl fmt::Debug for ImportedLists {
+    /// Prints the number of lists. `ListManager` has no `Debug`, so the data is elided.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ImportedLists")
+            .field("list_count", &self.list_manager.get_all().len())
+            .finish_non_exhaustive()
+    }
+}
 
 /// Writes the lists of `manager` to the file at `target`, in the layout of `lists.json`.
 /// To export one list, pass the result of [`ListManager::with_only`].
@@ -57,6 +75,45 @@ fn export_lists_with_data_directory(
     LocalStorage::replace_atomically(data.as_bytes(), &temp, target).map_err(TransferError::Storage)
 }
 
+/// Reads the lists from the file at `path` and checks that they are consistent.
+///
+/// The file has the layout of `lists.json`, so it can be one written by [`export_lists`]
+/// or a `lists.json` itself, with one list or more. As there, a file without
+/// `format_version` is read as version 1.
+///
+/// No storage is created, no lock is taken, and nothing is written.
+///
+/// The file is rejected as a whole if any list in it is inconsistent. A hand-edited file
+/// can hold, for example, an ID counter that is too low, so that a column or a card added
+/// later would replace an existing one.
+///
+/// Returns [`TransferError::Storage`] if the file cannot be read, cannot be parsed, or has
+/// an unsupported format version, [`TransferError::NoLists`] if it holds no list, or
+/// [`TransferError::InconsistentLists`] if a list in it contradicts itself.
+pub fn read_lists(path: &Path) -> Result<ImportedLists, TransferError> {
+    let data = std::fs::read(path).map_err(|source| {
+        TransferError::Storage(StorageError::Io {
+            path: path.to_path_buf(),
+            source,
+        })
+    })?;
+    let list_manager =
+        LocalStorage::parse_lists_bytes(path, &data).map_err(TransferError::Storage)?;
+
+    if list_manager.get_all().is_empty() {
+        return Err(TransferError::NoLists {
+            path: path.to_path_buf(),
+        });
+    }
+    if !list_manager.is_consistent() {
+        return Err(TransferError::InconsistentLists {
+            path: path.to_path_buf(),
+        });
+    }
+
+    Ok(ImportedLists { list_manager })
+}
+
 /// Whether the file at `path` is directly in `directory`. The file does not have to exist.
 ///
 /// Both directories are compared in their canonical form, so different spellings of one
@@ -82,11 +139,11 @@ fn is_directly_in(path: &Path, directory: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::errors::storage_error::StorageError;
     use crate::helpers::load_outcome::LoadOutcome;
     use crate::models::card_sort::{CardSort, SortDirection};
     use crate::models::property::{OptionDraft, PropertyKind};
     use crate::models::property_value::PropertyValue;
+    use serde_json::{Value, json};
     use tempfile::TempDir;
 
     fn manager_with_lists(names: &[&str]) -> ListManager {
@@ -113,6 +170,81 @@ mod tests {
             LoadOutcome::Loaded(manager) => manager,
             other => panic!("Expected Loaded, got {other:?}"),
         }
+    }
+
+    fn write_file(path: &Path, contents: &str) {
+        std::fs::write(path, contents).unwrap();
+    }
+
+    fn serialize(manager: &ListManager) -> String {
+        LocalStorage::serialize_lists(manager).unwrap()
+    }
+
+    fn new_option(name: &str) -> OptionDraft {
+        OptionDraft {
+            id: None,
+            name: name.to_owned(),
+        }
+    }
+
+    /// The document of a consistent file with two lists. The first one has two columns,
+    /// two cards in the first column, a text property, and a choice property with two
+    /// options. All the IDs start at 0.
+    fn consistent_document() -> Value {
+        let mut manager = manager_with_lists(&["A", "B"]);
+        let list = manager.get_mut_by_id(0).unwrap();
+        let column_id = list.add_column("First").unwrap();
+        list.add_column("Second").unwrap();
+        list.add_card(column_id, "First").unwrap();
+        list.add_card(column_id, "Second").unwrap();
+        list.add_property("Notes", PropertyKind::Text, &[]).unwrap();
+        let options = [new_option("Open"), new_option("Done")];
+        list.add_property("Status", PropertyKind::Choice, &options)
+            .unwrap();
+
+        serde_json::from_str(&serialize(&manager)).unwrap()
+    }
+
+    /// Lists edited through the public API in the ways that move places or give out IDs.
+    fn edited_manager() -> ListManager {
+        let mut manager = manager_with_lists(&["Removed", "A", "B"]);
+        manager.remove(0);
+        let list = manager.get_mut_by_id(1).unwrap();
+
+        let first = list.add_column("First").unwrap();
+        let removed = list.add_column("Removed").unwrap();
+        let last = list.add_column("Last").unwrap();
+        let cards = ["A", "B", "C", "D"].map(|name| list.add_card(first, name).unwrap());
+        list.add_card(removed, "Removed with its column").unwrap();
+        list.remove_column(removed).unwrap();
+        list.move_column_to(last, 0).unwrap();
+        list.move_card_in_column(first, cards[3], 0).unwrap();
+        list.remove_card(first, cards[1]).unwrap();
+        let moved = list.move_card_to_column(first, cards[0], last, 0).unwrap();
+        list.add_card(first, "E").unwrap();
+
+        let notes = list.add_property("Notes", PropertyKind::Text, &[]).unwrap();
+        let options = [new_option("Open"), new_option("Done")];
+        let status = list
+            .add_property("Status", PropertyKind::Choice, &options)
+            .unwrap();
+        list.set_card_value(last, moved, status, Some(PropertyValue::Choice(1)))
+            .unwrap();
+        // Removes the first option, moves the second one, and adds a new one.
+        let kept = OptionDraft {
+            id: Some(1),
+            name: String::from("Done"),
+        };
+        list.update_property(status, "Status", &[new_option("Blocked"), kept])
+            .unwrap();
+        list.remove_property(notes).unwrap();
+        list.set_card_sort(Some(CardSort {
+            property_id: status,
+            direction: SortDirection::Ascending,
+        }))
+        .unwrap();
+
+        manager
     }
 
     #[test]
@@ -296,5 +428,225 @@ mod tests {
         let current_directory = std::env::current_dir().unwrap();
 
         assert!(is_directly_in(Path::new("export.json"), &current_directory));
+    }
+
+    #[test]
+    fn lists_edited_through_the_public_api_are_consistent() {
+        assert!(edited_manager().is_consistent());
+    }
+
+    #[test]
+    fn exported_lists_are_read_back_unchanged() {
+        let temp = TempDir::new().unwrap();
+        let target = temp.path().join("export.json");
+        let manager = edited_manager();
+
+        export_lists_with_data_directory(&manager, &target, None).unwrap();
+        let imported = read_lists(&target).unwrap();
+
+        assert_eq!(serialize(&imported.list_manager), serialize(&manager));
+    }
+
+    #[test]
+    fn debug_of_imported_lists_prints_only_their_number() {
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("lists.json");
+        write_file(&file, &serialize(&manager_with_lists(&["A", "B"])));
+
+        let imported = read_lists(&file).unwrap();
+
+        assert_eq!(
+            format!("{imported:?}"),
+            "ImportedLists { list_count: 2, .. }"
+        );
+    }
+
+    #[test]
+    fn a_file_from_an_older_version_is_accepted() {
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("lists.json");
+        // No `format_version`, properties, or sorting.
+        write_file(
+            &file,
+            concat!(
+                r#"{"lists":{"0":{"id":0,"name":"A","column_manager":"#,
+                r#"{"columns":{"0":{"id":0,"name":"Column","column_place":0,"card_manager":"#,
+                r#"{"cards":{"0":{"id":0,"name":"Card","description":"Text","card_place":0}},"#,
+                r#""next_id":1}}},"next_id":1}}},"next_id":1}"#,
+            ),
+        );
+
+        let imported = read_lists(&file).unwrap();
+
+        let list = imported.list_manager.get_by_id(0).unwrap();
+        assert_eq!(list.get_card_by_id(0, 0).unwrap().get_description(), "Text");
+    }
+
+    #[test]
+    fn data_that_the_application_tolerates_is_accepted() {
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("lists.json");
+        // The list is under another ID than its own, and `next_id` of the lists is too
+        // low. Property 0 has no option 5, and there is no property 7 for the value and
+        // the sorting.
+        write_file(
+            &file,
+            concat!(
+                r#"{"format_version":1,"lists":{"3":{"id":5,"name":"A","column_manager":"#,
+                r#"{"columns":{"0":{"id":0,"name":"Column","column_place":0,"card_manager":"#,
+                r#"{"cards":{"0":{"id":0,"name":"Card","description":"","card_place":0,"#,
+                r#""values":{"0":{"Choice":5},"7":{"Text":"A"}}}},"next_id":1}}},"next_id":1},"#,
+                r#""property_manager":{"properties":{"0":{"id":0,"name":"Status","#,
+                r#""kind":"Choice","options":[{"id":0,"name":"Open"}],"next_option_id":1}},"#,
+                r#""next_id":1},"#,
+                r#""card_sort":{"property_id":7,"direction":"Ascending"}}},"next_id":0}"#,
+            ),
+        );
+
+        let result = read_lists(&file);
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn any_single_inconsistency_rejects_the_whole_file() {
+        const LIST: &str = "/lists/0";
+        const COLUMNS: &str = "/lists/0/column_manager";
+        const CARDS: &str = "/lists/0/column_manager/columns/0/card_manager";
+        const PROPERTIES: &str = "/lists/0/property_manager";
+        const CHOICE: &str = "/lists/0/property_manager/properties/1";
+        // Where to change the consistent document, and the new value.
+        let cases = [
+            // Keys that differ from the IDs.
+            (COLUMNS, "/columns/0/id", json!(1)),
+            (CARDS, "/cards/0/id", json!(1)),
+            (PROPERTIES, "/properties/0/id", json!(1)),
+            // ID counters that would give out a used ID again.
+            (COLUMNS, "/next_id", json!(1)),
+            (CARDS, "/next_id", json!(1)),
+            (PROPERTIES, "/next_id", json!(1)),
+            (CHOICE, "/next_option_id", json!(1)),
+            // Repeated places and gaps between them.
+            (COLUMNS, "/columns/1/column_place", json!(0)),
+            (COLUMNS, "/columns/1/column_place", json!(2)),
+            (CARDS, "/cards/1/card_place", json!(0)),
+            (CARDS, "/cards/1/card_place", json!(2)),
+            // Empty names.
+            (LIST, "/name", json!("  ")),
+            ("/lists/1", "/name", json!("  ")),
+            (COLUMNS, "/columns/1/name", json!("  ")),
+            (CARDS, "/cards/1/name", json!("  ")),
+            (PROPERTIES, "/properties/0/name", json!("  ")),
+            (CHOICE, "/options/1/name", json!("  ")),
+            // Options.
+            (CHOICE, "/options/1/id", json!(0)),
+            (CHOICE, "/options", json!([])),
+            (CHOICE, "/kind", json!("Text")),
+        ];
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("lists.json");
+        let consistent = consistent_document();
+        write_file(&file, &consistent.to_string());
+        assert!(read_lists(&file).is_ok());
+
+        for (object, field, value) in cases {
+            let pointer = format!("{object}{field}");
+            let mut document = consistent.clone();
+            *document.pointer_mut(&pointer).unwrap() = value.clone();
+            write_file(&file, &document.to_string());
+
+            match read_lists(&file) {
+                Err(TransferError::InconsistentLists { path }) => assert_eq!(path, file),
+                other => panic!("Expected InconsistentLists for {pointer} {value}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_without_the_list_format_is_not_read() {
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("lists.json");
+
+        for content in ["Invalid JSON", "[]", "{}", r#"{"name":"A"}"#] {
+            write_file(&file, content);
+
+            match read_lists(&file) {
+                Err(TransferError::Storage(StorageError::Deserialization { path, .. })) => {
+                    assert_eq!(path, file);
+                }
+                other => panic!("Expected Deserialization error for {content}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_with_an_unsupported_version_is_not_read() {
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("lists.json");
+        write_file(&file, r#"{"format_version":2,"lists":{},"next_id":0}"#);
+
+        match read_lists(&file) {
+            Err(TransferError::Storage(StorageError::UnsupportedFormatVersion {
+                path,
+                version_found,
+            })) => {
+                assert_eq!(path, file);
+                assert_eq!(version_found, 2);
+            }
+            other => panic!("Expected UnsupportedFormatVersion error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_missing_file_is_an_io_error() {
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("missing.json");
+
+        match read_lists(&file) {
+            Err(TransferError::Storage(StorageError::Io { path, source })) => {
+                assert_eq!(path, file);
+                assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
+            }
+            other => panic!("Expected Io error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_file_without_lists_is_rejected() {
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("lists.json");
+        write_file(&file, &serialize(&ListManager::new()));
+
+        match read_lists(&file) {
+            Err(TransferError::NoLists { path }) => assert_eq!(path, file),
+            other => panic!("Expected NoLists error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn reading_changes_nothing() {
+        let temp = TempDir::new().unwrap();
+        let file = temp.path().join("lists.json");
+
+        // One file that is accepted and one that is not.
+        for content in [serialize(&manager_with_lists(&["A"])), String::from("[]")] {
+            write_file(&file, &content);
+
+            let _ = read_lists(&file);
+
+            assert_eq!(read_file(&file), content);
+            assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn the_lists_json_of_a_running_storage_can_be_read() {
+        let temp = TempDir::new().unwrap();
+        let storage = LocalStorage::with_data_directory(temp.path().to_path_buf()).unwrap();
+        storage.save_lists(&manager_with_lists(&["A"])).unwrap();
+
+        let imported = read_lists(&temp.path().join("todify").join("lists.json")).unwrap();
+
+        assert_eq!(imported.list_manager.get_by_id(0).unwrap().get_name(), "A");
     }
 }

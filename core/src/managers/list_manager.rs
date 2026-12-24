@@ -118,6 +118,14 @@ impl ListManager {
             None => Err(ListError::ListNotFound),
         }
     }
+
+    /// Whether every list is consistent, as [`List::is_consistent`] describes.
+    ///
+    /// The keys, the IDs, and `next_id` of the lists themselves are not checked, because an
+    /// import gives the lists new IDs.
+    pub(crate) fn is_consistent(&self) -> bool {
+        self.lists.values().all(List::is_consistent)
+    }
 }
 
 impl Default for ListManager {

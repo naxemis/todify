@@ -135,6 +135,11 @@ impl Column {
     pub(crate) fn move_card_to(&mut self, id: u16, new_place: u16) -> Result<u16, CardError> {
         self.card_manager.move_to(id, new_place)
     }
+
+    /// Whether the name is not empty and the cards are consistent.
+    pub(crate) fn is_consistent(&self) -> bool {
+        !self.name.trim().is_empty() && self.card_manager.is_consistent()
+    }
 }
 
 #[cfg(test)]
