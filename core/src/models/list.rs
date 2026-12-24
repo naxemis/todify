@@ -55,6 +55,11 @@ impl List {
         self.name = new_name.to_owned();
     }
 
+    /// Replaces the list's ID. The list has to be stored under the same ID.
+    pub(crate) fn change_id(&mut self, new_id: u16) {
+        self.id = new_id;
+    }
+
     /// Adds a column to the list and returns its generated ID.
     ///
     /// Leading and trailing whitespace is removed from `name`.

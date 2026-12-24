@@ -19,6 +19,33 @@ pub struct ImportedLists {
     list_manager: ListManager,
 }
 
+impl ImportedLists {
+    /// The lists as they are in the file, with the keys and IDs that they have there.
+    pub(crate) fn list_manager(&self) -> &ListManager {
+        &self.list_manager
+    }
+
+    /// Like [`Self::list_manager`], but gives up the lists.
+    pub(crate) fn into_list_manager(self) -> ListManager {
+        self.list_manager
+    }
+}
+
+/// What [`ListManager::import`] does with an imported list that has the name of a list
+/// which existed before the import. Names are compared exactly. Other imported lists are
+/// added under their names in both modes, even if a name repeats within the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportMode {
+    /// The existing lists stay. The imported list is added with ` (n)` appended to its
+    /// name, where n is the first number from 2 that gives a name that no existing list,
+    /// no list in the file, and no list renamed before it has.
+    KeepBoth,
+    /// The imported list takes the place and the ID of the existing one. Lists that share
+    /// a name are paired in the order of their IDs. Imported lists left without a pair are
+    /// added under the same name, and existing lists left without one stay.
+    ReplaceSameName,
+}
+
 impl fmt::Debug for ImportedLists {
     /// Prints the number of lists. `ListManager` has no `Debug`, so the data is elided.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

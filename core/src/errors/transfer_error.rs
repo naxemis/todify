@@ -20,4 +20,6 @@ pub enum TransferError {
     /// The lists in the file at `path` contradict themselves, for example by using an ID
     /// that their ID counter would give out again.
     InconsistentLists { path: PathBuf },
+    /// The import would add more lists than there are list IDs left.
+    ListIdLimitReached,
 }
