@@ -7,17 +7,15 @@ use serde::{Deserialize, Serialize};
 use crate::errors::property_error::PropertyError;
 use crate::models::property::PropertyKind;
 
-/// How urgent a card is, declared from the lowest to the highest.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+/// How urgent a card is, declared from the lowest to the highest. Sorting follows the
+/// order of the declaration.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
     Low,
     Medium,
     High,
 }
 
-// Full Release (card-sorting): comparing values is added there. The order of the
-// priorities and of a property's options is already their sorting order. A card
-// without a value of a `Bool` property has to sort there as `false`.
 /// The value of one property on one card. A card without a value has no entry at all.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum PropertyValue {
