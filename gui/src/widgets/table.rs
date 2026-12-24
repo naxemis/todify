@@ -14,9 +14,14 @@
 //! "Add column". The widget still emits the menu and drag messages; the app
 //! stops them.
 //!
+//! The cards of a column stand in the order of the sort of the list, also in
+//! read-only mode. Without a sort they stand in the order of their places.
+//!
 //! During a drag the board shows the order it will have after the release: the
 //! dragged column or card itself stands at its destination, dimmed by colors
-//! only.
+//! only. In a sorted list the cursor chooses only the column of a card: the app
+//! names the place it takes in the manual order, and the sort, which goes over
+//! the preview too, decides where the card stands.
 //!
 //! Iced keeps the state of a widget, such as the scroll of the cards, by its
 //! position among its siblings, and it has no keyed row. So the columns are not
@@ -52,16 +57,16 @@ struct DraggedCard<'a> {
     card: &'a Card,
     /// The column that holds the card in the list.
     source_id: u8,
-    /// The ID of the target column first and the place of the card in it
-    /// second. `None` leaves the card at its original place.
+    /// The ID of the target column first and the place of the card in it,
+    /// before the sort, second. `None` leaves the card at its original place.
     destination: Option<(u8, u16)>,
 }
 
 /// The columns of the list, in the order of the preview, then, without
 /// `read_only`, the "Add column" box. The board scrolls horizontally, the cards
 /// of each column vertically. The drop zones report the cursor only while `drag`
-/// is something. The order and the colors change only when what `drag` names is
-/// in `list`.
+/// is something. `drag` changes the order and the colors only when what it names
+/// is in `list`.
 pub(crate) fn view<'a>(
     palette: Palette,
     list: &'a List,
@@ -116,7 +121,7 @@ pub(crate) fn view<'a>(
         let place = u8::try_from(index).ok().filter(|_| dragging);
         let content = board_column(
             palette,
-            list_id,
+            list,
             column,
             &properties,
             place,
@@ -240,8 +245,14 @@ fn move_column(columns: &mut Vec<&Column>, column_id: u8, index: usize) {
     }
 }
 
-/// The cards that the column draws, in the order of the preview.
-fn preview_cards<'a>(column: &'a Column, dragged: Option<DraggedCard<'a>>) -> Vec<&'a Card> {
+/// The cards that the column of `list` draws, in the order of the preview: by
+/// place, with the dragged card at its destination, and then by the sort of the
+/// list.
+fn preview_cards<'a>(
+    list: &List,
+    column: &'a Column,
+    dragged: Option<DraggedCard<'a>>,
+) -> Vec<&'a Card> {
     let mut cards = column.get_all_cards();
 
     if let Some(DraggedCard {
@@ -258,6 +269,10 @@ fn preview_cards<'a>(column: &'a Column, dragged: Option<DraggedCard<'a>>) -> Ve
             cards.insert(usize::from(place), dragged);
         }
     }
+
+    // Last, over the order that the places will have after the drop. The sort
+    // is stable, so the preview and the board after the drop cannot differ.
+    list.sort_cards(&mut cards);
 
     cards
 }
@@ -281,13 +296,14 @@ fn drop_zone<'a>(
 /// during a drag; without it the drop zones report nothing.
 fn board_column<'a>(
     palette: Palette,
-    list_id: u16,
+    list: &List,
     column_data: &'a Column,
     properties: &[&'a Property],
     place: Option<u8>,
     preview: Preview<'a>,
     read_only: bool,
 ) -> Element<'a, Message> {
+    let list_id = list.get_id();
     let column_id = column_data.get_id();
     let dimmed = preview.dragged_column == Some(column_id);
 
@@ -317,7 +333,7 @@ fn board_column<'a>(
 
     let mut content = column![name].spacing(style::CARD_GAP);
 
-    let cards = preview_cards(column_data, preview.dragged_card);
+    let cards = preview_cards(list, column_data, preview.dragged_card);
     let is_dragged = |card: &Card| {
         preview
             .dragged_card
@@ -523,6 +539,145 @@ fn detail_style(palette: Palette, dimmed: bool) -> text::Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use todify_core::managers::list_manager::ListManager;
+    use todify_core::models::card_sort::{CardSort, SortDirection};
+    use todify_core::models::property::PropertyKind;
+    use todify_core::models::property_value::PropertyValue;
+
+    /// A list with a number property and two columns. The first holds the card
+    /// `Dragged`. The second holds `Three`, `Empty` and `One`, in this order of
+    /// places, with the values that their names say.
+    struct Board {
+        lists: ListManager,
+        list_id: u16,
+        property_id: u16,
+        source_id: u8,
+        target_id: u8,
+        dragged_id: u16,
+    }
+
+    impl Board {
+        fn new(dragged_value: i64) -> Self {
+            let mut lists = ListManager::new();
+            let list_id = lists.add("List").unwrap();
+            let list = lists.get_mut_by_id(list_id).unwrap();
+            let property_id = list
+                .add_property("Estimate", PropertyKind::Number, &[])
+                .unwrap();
+            let source_id = list.add_column("Source").unwrap();
+            let target_id = list.add_column("Target").unwrap();
+            let mut add = |column_id, name, value: Option<i64>| {
+                let card_id = list.add_card(column_id, name).unwrap();
+                let value = value.map(PropertyValue::Number);
+                list.set_card_value(column_id, card_id, property_id, value)
+                    .unwrap();
+
+                card_id
+            };
+            let dragged_id = add(source_id, "Dragged", Some(dragged_value));
+            add(target_id, "Three", Some(3));
+            add(target_id, "Empty", None);
+            add(target_id, "One", Some(1));
+
+            Self {
+                lists,
+                list_id,
+                property_id,
+                source_id,
+                target_id,
+                dragged_id,
+            }
+        }
+
+        fn sort(&mut self, direction: SortDirection) {
+            let list = self.lists.get_mut_by_id(self.list_id).unwrap();
+            list.set_card_sort(Some(CardSort {
+                property_id: self.property_id,
+                direction,
+            }))
+            .unwrap();
+        }
+
+        /// The names of the cards that the column `column_id` draws while
+        /// `Dragged` is dragged to `destination`.
+        fn shown(&self, column_id: u8, destination: Option<(u8, u16)>) -> Vec<&str> {
+            let list = self.lists.get_by_id(self.list_id).unwrap();
+            let dragged = DraggedCard {
+                card: list
+                    .get_card_by_id(self.source_id, self.dragged_id)
+                    .unwrap(),
+                source_id: self.source_id,
+                destination,
+            };
+            let column = list.get_column_by_id(column_id).unwrap();
+
+            preview_cards(list, column, Some(dragged))
+                .into_iter()
+                .map(Card::get_name)
+                .collect()
+        }
+    }
+
+    #[test]
+    fn without_a_sort_the_cards_stand_by_place() {
+        let board = Board::new(2);
+        let target_id = board.target_id;
+
+        assert_eq!(board.shown(target_id, None), ["Three", "Empty", "One"]);
+        assert_eq!(
+            board.shown(target_id, Some((target_id, 1))),
+            ["Three", "Dragged", "Empty", "One"]
+        );
+    }
+
+    #[test]
+    fn a_sort_orders_the_cards_of_a_column() {
+        let mut board = Board::new(2);
+
+        board.sort(SortDirection::Ascending);
+
+        assert_eq!(
+            board.shown(board.target_id, None),
+            ["Empty", "One", "Three"]
+        );
+    }
+
+    #[test]
+    fn a_card_dragged_from_another_column_stands_where_the_sort_puts_it() {
+        let mut board = Board::new(2);
+        board.sort(SortDirection::Ascending);
+        let destination = Some((board.target_id, 3));
+
+        assert_eq!(
+            board.shown(board.target_id, destination),
+            ["Empty", "One", "Dragged", "Three"]
+        );
+        assert!(board.shown(board.source_id, destination).is_empty());
+    }
+
+    #[test]
+    fn among_equal_values_a_dragged_card_stands_after_the_cards_of_the_target() {
+        let cases = [
+            (
+                SortDirection::Ascending,
+                ["Empty", "One", "Dragged", "Three"],
+            ),
+            (
+                SortDirection::Descending,
+                ["Three", "One", "Dragged", "Empty"],
+            ),
+        ];
+
+        for (direction, expected) in cases {
+            let mut board = Board::new(1);
+            board.sort(direction);
+            let destination = Some((board.target_id, 3));
+
+            let shown = board.shown(board.target_id, destination);
+
+            assert_eq!(shown, expected, "{direction:?}");
+        }
+    }
 
     #[test]
     fn a_board_without_boxes_has_no_width() {
