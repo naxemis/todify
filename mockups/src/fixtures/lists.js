@@ -75,13 +75,14 @@ export const typicalLists = lists([
 ]);
 
 /**
- * A list with one property of each kind, next to a list without properties.
- * The cards fill in all, some, or none of the properties.
+ * The "Product launch" list: one property of each kind. The cards fill in all,
+ * some, or none of the properties.
  *
- * @type {ReadonlyArray<import('./model.js').List>}
+ * @param {import('./build.js').SortDraft | null} [sort]
+ * @returns {import('./build.js').ListDraft}
  */
-export const propertyLists = lists([
-  list(
+function productLaunch(sort = null) {
+  return list(
     'Product launch',
     [
       column('To do', [
@@ -114,6 +115,51 @@ export const propertyLists = lists([
       property('Status', 'choice', ['Blocked', 'Waiting for review', 'Ready']),
       property('Paid', 'bool'),
     ],
-  ),
-  list('Groceries', [column('To buy', [card('Bread'), card('Eggs')])]),
+    sort,
+  );
+}
+
+/**
+ * Puts the cards of a list draft in display order. The builders do not sort, so
+ * the order of a sorted list is written by hand. Each card keeps its `place`.
+ *
+ * @param {import('./build.js').ListDraft} draft
+ * @param {number[][]} places - for each column, the places of its cards in display order
+ * @returns {import('./build.js').ListDraft}
+ */
+function inDisplayOrder(draft, places) {
+  return {
+    ...draft,
+    columns: draft.columns.map((col, index) => ({
+      ...col,
+      cards: places[index].map((place) => col.cards[place]),
+    })),
+  };
+}
+
+/** The list without properties next to "Product launch". */
+function shortGroceries() {
+  return list('Groceries', [column('To buy', [card('Bread'), card('Eggs')])]);
+}
+
+/**
+ * A list with properties next to a list without them.
+ *
+ * @type {ReadonlyArray<import('./model.js').List>}
+ */
+export const propertyLists = lists([productLaunch(), shortGroceries()]);
+
+/**
+ * The lists of `propertyLists`, with the first one sorted by "Deadline",
+ * ascending: in each column the cards without a date come first, in their
+ * manual order.
+ *
+ * @type {ReadonlyArray<import('./model.js').List>}
+ */
+export const sortedLists = lists([
+  inDisplayOrder(productLaunch({ property: 'Deadline', direction: 'ascending' }), [
+    [1, 0],
+    [1, 2, 0],
+  ]),
+  shortGroceries(),
 ]);

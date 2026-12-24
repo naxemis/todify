@@ -2,14 +2,18 @@
   List screen: the view of one list. The Sidebar with all lists on the left, and
   on the right the name of the selected list above its kanban board (Table).
   Built on SidebarLayout.
-  To the right of the list name is a secondary "Properties" button, which opens
-  the properties of the list. It is compact, so it does not make the header
-  taller.
+  To the right of the list name are two secondary buttons: "Sort", which opens
+  the sort of the list, and "Properties", which opens its properties. Both are
+  compact, so they do not make the header taller. While the list is sorted
+  (`sort` of the list is not null), "Sort" reads "Sorted ↑" (ascending) or
+  "Sorted ↓" (descending). A list without properties has nothing to sort by, so
+  it has no "Sort".
   Receives `lists` (all lists, in display order) and `selectedId` (id of the
   selected list, or null). Emits `select` (id of the clicked list), `menu` (id
   of the right-clicked list), `home` and `settings` (no parameter), each
-  forwarded from SidebarLayout unchanged. Emits `properties` (no parameter) when
-  "Properties" is clicked. Emits `add-column` (no parameter),
+  forwarded from SidebarLayout unchanged. Emits `sort` (no parameter) when
+  "Sort" is clicked and `properties` (no parameter) when "Properties" is
+  clicked. Emits `add-column` (no parameter),
   `add-card` (id of the column), `column-menu` (id of the right-clicked column)
   and `card-menu` (`{ columnId, cardId }` of the right-clicked card), each
   forwarded from Table unchanged. Also emits `drag-start`
@@ -23,7 +27,8 @@
   from the sidebar" (without the read-only label).
   Also receives `readOnly` (Boolean, default false; true when the app runs in
   read-only mode). It adds a "Read-only" label to the right of the list name,
-  hides "Properties" and is passed to Table, which hides the add buttons.
+  hides "Sort" and "Properties" and is passed to Table, which hides the add
+  buttons. A sorted list stays sorted in read-only mode.
   Scrolling of the board is handled by Table; the header stays in place.
   Edge cases: a long list name stays on one line and is clipped without an
   ellipsis; a list without columns shows only the "Add column" box (from
@@ -56,6 +61,7 @@ const emit = defineEmits([
   'menu',
   'home',
   'settings',
+  'sort',
   'properties',
   'add-column',
   'add-card',
@@ -66,6 +72,15 @@ const emit = defineEmits([
 
 /** The list whose id is `selectedId`, or null when there is none. */
 const selectedList = computed(() => props.lists.find((list) => list.id === props.selectedId) ?? null);
+
+/** Label of the sort button; only read while a list is selected. */
+const sortLabel = computed(() => {
+  const { sort } = selectedList.value;
+  if (sort === null) {
+    return 'Sort';
+  }
+  return sort.direction === 'ascending' ? 'Sorted ↑' : 'Sorted ↓';
+});
 </script>
 
 <template>
@@ -81,7 +96,12 @@ const selectedList = computed(() => props.lists.find((list) => list.id === props
       <div class="header">
         <span class="name">{{ selectedList.name }}</span>
         <span v-if="readOnly" class="read-only">Read-only</span>
-        <Button v-else variant="secondary" compact @click="emit('properties')">Properties</Button>
+        <template v-else>
+          <Button v-if="selectedList.properties.length > 0" variant="secondary" compact @click="emit('sort')">
+            {{ sortLabel }}
+          </Button>
+          <Button variant="secondary" compact @click="emit('properties')">Properties</Button>
+        </template>
       </div>
       <div class="board">
         <Table

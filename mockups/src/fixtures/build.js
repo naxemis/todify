@@ -34,6 +34,14 @@
  */
 
 /**
+ * The sort of a list before the list assigns ids: it names the property.
+ *
+ * @typedef {object} SortDraft
+ * @property {string} property
+ * @property {import('./model.js').ListSort['direction']} direction
+ */
+
+/**
  * A property before its list assigns `id`.
  *
  * @typedef {Omit<import('./model.js').Property, 'id'>} PropertyDraft
@@ -55,6 +63,7 @@
  * @property {string} name
  * @property {import('./model.js').Column[]} columns
  * @property {import('./model.js').Property[]} properties
+ * @property {import('./model.js').ListSort | null} sort
  */
 
 // Largest count each ID type can number: `u8` holds 0..=255, `u16` 0..=65535.
@@ -66,6 +75,7 @@ const MAX_OPTIONS = 2 ** 16;
 
 const PROPERTY_KINDS = ['text', 'number', 'date', 'priority', 'bool', 'choice'];
 const PRIORITIES = ['Low', 'Medium', 'High'];
+const SORT_DIRECTIONS = ['ascending', 'descending'];
 
 /**
  * Trims a name and rejects it when nothing is left, like `EmptyName` in `core`.
@@ -224,15 +234,36 @@ function resolveValues(properties, drafts) {
 }
 
 /**
+ * Turns the sort draft of a list into its sort. The name must match exactly one
+ * property, as in `resolveValues`.
+ *
+ * @param {import('./model.js').Property[]} properties
+ * @param {SortDraft} draft
+ * @returns {import('./model.js').ListSort}
+ */
+function resolveSort(properties, draft) {
+  const matches = properties.filter((target) => target.name === draft.property);
+  if (matches.length !== 1) {
+    throw new Error(`PropertyNotFound: ${matches.length} properties are named "${draft.property}"`);
+  }
+  if (!SORT_DIRECTIONS.includes(draft.direction)) {
+    throw new Error(`UnknownDirection: "${draft.direction}" is not a sort direction`);
+  }
+  return { propertyId: matches[0].id, direction: draft.direction };
+}
+
+/**
  * Builds a list draft, numbers its columns (`id` = `place` = index) and its
- * properties (`id` = index), and resolves the values of its cards.
+ * properties (`id` = index), and resolves the values of its cards and its sort.
+ * It does not sort the cards: that is the job of `core`.
  *
  * @param {string} name
  * @param {ColumnDraft[]} [columns]
  * @param {PropertyDraft[]} [properties]
+ * @param {SortDraft | null} [sort]
  * @returns {ListDraft}
  */
-export function list(name, columns = [], properties = []) {
+export function list(name, columns = [], properties = [], sort = null) {
   const cleaned = cleanName(name, 'list');
   assertFits(columns.length, MAX_COLUMNS, 'columns', 'u8');
   assertFits(properties.length, MAX_PROPERTIES, 'properties', 'u16');
@@ -246,6 +277,7 @@ export function list(name, columns = [], properties = []) {
       cards: draft.cards.map((c) => ({ ...c, values: resolveValues(numbered, c.values) })),
     })),
     properties: numbered,
+    sort: sort === null ? null : resolveSort(numbered, sort),
   };
 }
 
@@ -288,6 +320,7 @@ export function lists(drafts) {
             }),
           ),
         ),
+        sort: draft.sort === null ? null : Object.freeze({ ...draft.sort }),
       }),
     ),
   );

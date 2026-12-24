@@ -9,7 +9,7 @@
  * This file holds no data of its own.
  */
 
-import { typicalLists, propertyLists } from './lists.js';
+import { typicalLists, propertyLists, sortedLists } from './lists.js';
 import { themes } from './themes.js';
 import {
   noLists,
@@ -24,6 +24,7 @@ import {
 export {
   typicalLists,
   propertyLists,
+  sortedLists,
   noLists,
   emptyList,
   noCards,
@@ -45,6 +46,7 @@ export {
 export const fixtureSets = Object.freeze({
   typicalLists,
   propertyLists,
+  sortedLists,
   noLists,
   emptyList,
   noCards,

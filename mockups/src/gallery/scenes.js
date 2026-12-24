@@ -25,12 +25,14 @@ import ErrorDialog from '../overlays/ErrorDialog.vue';
 import ListNameDialog from '../overlays/ListNameDialog.vue';
 import PropertiesDialog from '../overlays/PropertiesDialog.vue';
 import PropertyFormDialog from '../overlays/PropertyFormDialog.vue';
+import SortDialog from '../overlays/SortDialog.vue';
 import UnsavedChangesDialog from '../overlays/UnsavedChangesDialog.vue';
 import Toast from '../overlays/Toast.vue';
 import ContextMenu from '../overlays/ContextMenu.vue';
 import {
   typicalLists,
   propertyLists,
+  sortedLists,
   noLists,
   emptyList,
   noCards,
@@ -123,6 +125,20 @@ const checkboxList = {
     { ...longPropertyNames[0].properties[0], kind: 'bool' },
   ].map((property, index) => ({ ...property, id: index })),
 };
+
+// No fixture has a sorted list with a long name. Sorting "Product launch" by
+// "Deadline" descending gives its manual order, so the cards stay as they are.
+const sortedLongName = [
+  {
+    ...propertyLists[0],
+    name: longNames[0].name,
+    sort: {
+      propertyId: propertyLists[0].properties.find((property) => property.name === 'Deadline').id,
+      direction: 'descending',
+    },
+  },
+  ...propertyLists.slice(1),
+];
 
 /**
  * Builds the `drag` prop for a dragged column of the first list of a set.
@@ -282,6 +298,21 @@ function propertyFormOverlay(props) {
       'submit',
       'cancel',
     ]),
+  });
+}
+
+/**
+ * Builds a SortDialog overlay.
+ *
+ * @param {Object} props - props of SortDialog
+ * @returns {Readonly<SceneOverlay>}
+ */
+function sortOverlay(props) {
+  return Object.freeze({
+    kind: 'dialog',
+    component: SortDialog,
+    props,
+    events: logEvents(['property', 'direction', 'submit', 'cancel']),
   });
 }
 
@@ -677,6 +708,7 @@ function listScene(
       'menu',
       'home',
       'settings',
+      'sort',
       'properties',
       'add-column',
       'add-card',
@@ -760,6 +792,26 @@ const records = [
     'List · card properties, long names',
     longPropertyNames,
   ),
+  listScene('list-sorted', 'List · sorted', sortedLists),
+  listScene('list-sorted-read-only', 'List · sorted, read-only', sortedLists, { readOnly: true }),
+  listScene('list-sorted-long-name', 'List · sorted, long name', sortedLongName),
+  // The first card of the sorted first column, which has no date, to the second
+  // column: the sort puts it after the other cards without one.
+  listScene('list-sorted-drag-card', 'List · sorted, drag card to other column', sortedLists, {
+    drag: firstCardDrag(sortedLists, 1, 2),
+  }),
+  listScene('list-sort-none', 'List · sort, none', propertyLists, {
+    overlay: sortOverlay({ properties: propertyLists[0].properties }),
+  }),
+  listScene('list-sort-property', 'List · sort, by property', sortedLists, {
+    overlay: sortOverlay({ properties: sortedLists[0].properties, ...sortedLists[0].sort }),
+  }),
+  listScene('list-sort-long-names', 'List · sort, long property names', longPropertyNames, {
+    overlay: sortOverlay({
+      properties: longPropertyNames[0].properties,
+      propertyId: longPropertyNames[0].properties[0].id,
+    }),
+  }),
   listScene('list-properties', 'List · properties', propertyLists, {
     overlay: propertiesOverlay(propertyLists[0].properties),
   }),
