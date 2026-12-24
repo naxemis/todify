@@ -8,6 +8,7 @@
 use iced::Element;
 use iced::widget::{column, text};
 
+use crate::locale::texts;
 use crate::style::{self, Palette};
 use crate::widgets::button;
 
@@ -21,11 +22,8 @@ pub(crate) fn view<'a, Message: Clone + 'a>(
     expanded: bool,
     on_toggle: Message,
 ) -> Element<'a, Message> {
-    let label = if expanded {
-        "Hide details"
-    } else {
-        "More details"
-    };
+    let labels = &texts().details;
+    let label = if expanded { &labels.hide } else { &labels.more };
 
     // Nothing here is `Fill`, so the column stays `Shrink`: a toast takes its
     // width from its widest child that is not `Fill`, and the detail counts.

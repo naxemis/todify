@@ -1603,6 +1603,8 @@ impl App {
     /// `None` without an error.
     fn error_layer(&self) -> Option<Element<'_, Message>> {
         let palette = self.preferences.theme.palette();
+        let errors = &texts().errors;
+        let actions = &texts().actions;
 
         let open_error = self.current_error.as_ref()?;
         let expanded = open_error.details_expanded;
@@ -1610,8 +1612,8 @@ impl App {
         match &open_error.error {
             Error::DataFolderUnavailable(storage_error) => Some(error::view(
                 palette,
-                "Could not open the data folder",
-                "Todify cannot open or create the folder for its files. Retry, or quit.",
+                &errors.data_folder_unavailable.title,
+                &errors.data_folder_unavailable.message,
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
@@ -1619,13 +1621,16 @@ impl App {
             )),
             Error::LockedByAnotherInstance(storage_error) => {
                 let [quit, retry] = startup_error_buttons();
-                let read_only = ("Read-only", Variant::Secondary, Message::ReadOnlyRequested);
+                let read_only = (
+                    actions.read_only.as_str(),
+                    Variant::Secondary,
+                    Message::ReadOnlyRequested,
+                );
 
                 Some(error::view(
                     palette,
-                    "Todify is already running",
-                    "Another Todify window is using your lists. Close it and retry, open the \
-                     lists read-only, or quit.",
+                    &errors.locked_by_another_instance.title,
+                    &errors.locked_by_another_instance.message,
                     Some(error_detail(storage_error)),
                     expanded,
                     Message::ErrorDetailsToggled,
@@ -1634,15 +1639,22 @@ impl App {
             }
             Error::ListsSaveFailed(storage_error) => Some(error::view(
                 palette,
-                "Could not save lists",
-                "Your changes are still here. Retry now, or dismiss and keep working; \
-                 the next save will try again.",
+                &errors.lists_save_failed.title,
+                &errors.lists_save_failed.message,
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
                 [
-                    ("Dismiss", Variant::Secondary, Message::ErrorDismissed),
-                    ("Retry", Variant::Primary, Message::ErrorRetryRequested),
+                    (
+                        actions.dismiss.as_str(),
+                        Variant::Secondary,
+                        Message::ErrorDismissed,
+                    ),
+                    (
+                        actions.retry.as_str(),
+                        Variant::Primary,
+                        Message::ErrorRetryRequested,
+                    ),
                 ],
             )),
             // Not in read-only mode: empty lists there could only be looked at.
@@ -1650,14 +1662,16 @@ impl App {
                 if self.mode == WorkingMode::Normal && can_work_anyway(storage_error) =>
             {
                 let [quit, retry] = startup_error_buttons();
-                let work_anyway = ("Work anyway", Variant::Danger, Message::WorkAnywayRequested);
+                let work_anyway = (
+                    actions.work_anyway.as_str(),
+                    Variant::Danger,
+                    Message::WorkAnywayRequested,
+                );
 
                 Some(error::view(
                     palette,
-                    "Could not load lists",
-                    "The lists file is damaged or has an unsupported format. Retry, quit and \
-                     leave the file unchanged, or work anyway with empty lists. The next save \
-                     will keep a copy of the file and overwrite it.",
+                    &errors.lists_load_failed.title,
+                    &errors.lists_load_failed.message_with_work_anyway,
                     Some(error_detail(storage_error)),
                     expanded,
                     Message::ErrorDetailsToggled,
@@ -1666,9 +1680,8 @@ impl App {
             }
             Error::ListsLoadFailed(storage_error) => Some(error::view(
                 palette,
-                "Could not load lists",
-                "The lists file is damaged or cannot be read. Retry, or quit and leave the \
-                 file unchanged.",
+                &errors.lists_load_failed.title,
+                &errors.lists_load_failed.message,
                 Some(error_detail(storage_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
@@ -1676,21 +1689,29 @@ impl App {
             )),
             Error::ListsExportFailed(transfer_error) => Some(error::view(
                 palette,
-                "Could not export lists",
-                "Nothing was exported. Check the folder and try again.",
+                &errors.lists_export_failed.title,
+                &errors.lists_export_failed.message,
                 Some(transfer_error_detail(transfer_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
-                [("Dismiss", Variant::Secondary, Message::ErrorDismissed)],
+                [(
+                    actions.dismiss.as_str(),
+                    Variant::Secondary,
+                    Message::ErrorDismissed,
+                )],
             )),
             Error::ListsImportFailed(transfer_error) => Some(error::view(
                 palette,
-                "Could not import lists",
-                "Nothing was imported, and your lists have not changed.",
+                &errors.lists_import_failed.title,
+                &errors.lists_import_failed.message,
                 Some(transfer_error_detail(transfer_error)),
                 expanded,
                 Message::ErrorDetailsToggled,
-                [("Dismiss", Variant::Secondary, Message::ErrorDismissed)],
+                [(
+                    actions.dismiss.as_str(),
+                    Variant::Secondary,
+                    Message::ErrorDismissed,
+                )],
             )),
         }
     }
@@ -2927,9 +2948,15 @@ fn shortcut_message(event: Event, _status: event::Status, _window: window::Id) -
 
 /// The buttons of the dialogs for the errors that stop the start.
 fn startup_error_buttons() -> [(&'static str, Variant, Message); 2] {
+    let actions = &texts().actions;
+
     [
-        ("Quit", Variant::Secondary, Message::QuitRequested),
-        ("Retry", Variant::Primary, Message::ErrorRetryRequested),
+        (&actions.quit, Variant::Secondary, Message::QuitRequested),
+        (
+            &actions.retry,
+            Variant::Primary,
+            Message::ErrorRetryRequested,
+        ),
     ]
 }
 

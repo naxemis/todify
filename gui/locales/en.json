@@ -18,5 +18,86 @@
     "no_lists": "{path}: the file holds no list",
     "inconsistent_lists": "{path}: the lists in the file contradict themselves",
     "list_id_limit_reached": "There are not enough list IDs left for the imported lists."
+  },
+  "errors": {
+    "data_folder_unavailable": {
+      "title": "Could not open the data folder",
+      "message": "Todify cannot open or create the folder for its files. Retry, or quit."
+    },
+    "locked_by_another_instance": {
+      "title": "Todify is already running",
+      "message": "Another Todify window is using your lists. Close it and retry, open the lists read-only, or quit."
+    },
+    "lists_save_failed": {
+      "title": "Could not save lists",
+      "message": "Your changes are still here. Retry now, or dismiss and keep working; the next save will try again."
+    },
+    "lists_load_failed": {
+      "title": "Could not load lists",
+      "message": "The lists file is damaged or cannot be read. Retry, or quit and leave the file unchanged.",
+      "message_with_work_anyway": "The lists file is damaged or has an unsupported format. Retry, quit and leave the file unchanged, or work anyway with empty lists. The next save will keep a copy of the file and overwrite it."
+    },
+    "lists_export_failed": {
+      "title": "Could not export lists",
+      "message": "Nothing was exported. Check the folder and try again."
+    },
+    "lists_import_failed": {
+      "title": "Could not import lists",
+      "message": "Nothing was imported, and your lists have not changed."
+    }
+  },
+  "warnings": {
+    "lists_recovered": {
+      "title": "Lists recovered",
+      "message": "Lists were recovered from a backup.",
+      "message_with_path": "Lists were recovered from a backup. The damaged file was kept as {path}"
+    },
+    "startup_snapshot_failed": {
+      "title": "Could not save the startup snapshot of your lists",
+      "message": "Todify will keep working, but there is no copy of the lists from before this session."
+    },
+    "directory_sync_failed": {
+      "title": "Could not confirm a write to disk",
+      "message": "Todify will keep working, but a power failure could undo its latest changes to your files."
+    },
+    "lists_refresh_failed": {
+      "title": "Could not refresh lists",
+      "message": "The lists on screen may be out of date. Todify will keep trying."
+    },
+    "autosave_failed": {
+      "title": "Could not save lists",
+      "message": "Your changes are still here. Todify will try again after your next change."
+    },
+    "preferences_save_failed": {
+      "title": "Could not save settings",
+      "message": "The new theme stays until you close Todify. Choose it again to retry."
+    },
+    "preferences_load_failed": {
+      "title": "Could not load settings",
+      "message": "Todify is using the default settings. The settings file is damaged or cannot be read."
+    }
+  },
+  "unsaved_changes": {
+    "not_saved": {
+      "title": "Unsaved changes",
+      "message": "Your changes are not saved. If you quit now, they will be lost."
+    },
+    "save_failed": {
+      "title": "Could not save lists",
+      "message": "Your changes are still here. Retry, or quit without saving them."
+    }
+  },
+  "details": {
+    "more": "More details",
+    "hide": "Hide details"
+  },
+  "actions": {
+    "quit": "Quit",
+    "retry": "Retry",
+    "dismiss": "Dismiss",
+    "read_only": "Read-only",
+    "work_anyway": "Work anyway",
+    "cancel": "Cancel",
+    "save_and_close": "Save and close"
   }
 }

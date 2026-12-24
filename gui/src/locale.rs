@@ -17,6 +17,11 @@ pub(crate) struct Catalog {
     pub(crate) window: Window,
     pub(crate) welcome: Welcome,
     pub(crate) error_details: ErrorDetails,
+    pub(crate) errors: Errors,
+    pub(crate) warnings: Warnings,
+    pub(crate) unsaved_changes: UnsavedChanges,
+    pub(crate) details: Details,
+    pub(crate) actions: Actions,
 }
 
 /// The titles of the window that tell the save status.
@@ -49,6 +54,88 @@ pub(crate) struct ErrorDetails {
     pub(crate) no_lists: String,
     pub(crate) inconsistent_lists: String,
     pub(crate) list_id_limit_reached: String,
+}
+
+/// A title and the message under it, in a dialog or a toast.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Notice {
+    pub(crate) title: String,
+    pub(crate) message: String,
+}
+
+/// The texts of the error dialogs.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Errors {
+    pub(crate) data_folder_unavailable: Notice,
+    pub(crate) locked_by_another_instance: Notice,
+    pub(crate) lists_save_failed: Notice,
+    pub(crate) lists_load_failed: ListsLoadFailed,
+    pub(crate) lists_export_failed: Notice,
+    pub(crate) lists_import_failed: Notice,
+}
+
+/// The texts of the dialog of a failed load. Its message depends on whether the
+/// dialog offers "Work anyway".
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListsLoadFailed {
+    pub(crate) title: String,
+    pub(crate) message: String,
+    pub(crate) message_with_work_anyway: String,
+}
+
+/// The texts of the toasts.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Warnings {
+    pub(crate) lists_recovered: ListsRecovered,
+    pub(crate) startup_snapshot_failed: Notice,
+    pub(crate) directory_sync_failed: Notice,
+    pub(crate) lists_refresh_failed: Notice,
+    pub(crate) autosave_failed: Notice,
+    pub(crate) preferences_save_failed: Notice,
+    pub(crate) preferences_load_failed: Notice,
+}
+
+/// The texts of the toast about recovered lists. `message_with_path` is a
+/// template for `fill`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListsRecovered {
+    pub(crate) title: String,
+    pub(crate) message: String,
+    pub(crate) message_with_path: String,
+}
+
+/// The texts of the dialog that asks what to do with unsaved changes.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UnsavedChanges {
+    pub(crate) not_saved: Notice,
+    pub(crate) save_failed: Notice,
+}
+
+/// The labels of the switch that shows or hides a technical detail.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Details {
+    pub(crate) more: String,
+    pub(crate) hide: String,
+}
+
+/// The labels of the buttons that more than one place can use.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Actions {
+    pub(crate) quit: String,
+    pub(crate) retry: String,
+    pub(crate) dismiss: String,
+    pub(crate) read_only: String,
+    pub(crate) work_anyway: String,
+    pub(crate) cancel: String,
+    pub(crate) save_and_close: String,
 }
 
 const ENGLISH: &str = include_str!("../locales/en.json");

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use todify_core::errors::storage_error::StorageError;
 
 use super::errors::error_detail;
+use crate::locale::{fill, texts};
 
 /// A problem that does not stop the app; a toast tells about it.
 pub(super) enum Warning {
@@ -36,52 +37,32 @@ pub(super) enum Warning {
 
 impl Warning {
     /// The title and the message of the toast for the warning.
-    // Full Release (app/errors): these texts move to the message catalog.
     pub(super) fn text(&self) -> (&'static str, String) {
-        match self {
-            Warning::ListsRecovered(None) => (
-                "Lists recovered",
-                "Lists were recovered from a backup.".to_owned(),
-            ),
-            Warning::ListsRecovered(Some(path)) => (
-                "Lists recovered",
-                format!(
-                    "Lists were recovered from a backup. The damaged file was kept as {}",
-                    path.display()
-                ),
-            ),
-            Warning::StartupSnapshotFailed(_) => (
-                "Could not save the startup snapshot of your lists",
-                "Todify will keep working, but there is no copy of the lists from before this \
-                 session."
-                    .to_owned(),
-            ),
-            Warning::DirectorySyncFailed(_) => (
-                "Could not confirm a write to disk",
-                "Todify will keep working, but a power failure could undo its latest changes to \
-                 your files."
-                    .to_owned(),
-            ),
-            Warning::ListsRefreshFailed(_) => (
-                "Could not refresh lists",
-                "The lists on screen may be out of date. Todify will keep trying.".to_owned(),
-            ),
-            Warning::AutosaveFailed(_) => (
-                "Could not save lists",
-                "Your changes are still here. Todify will try again after your next change."
-                    .to_owned(),
-            ),
-            Warning::PreferencesSaveFailed(_) => (
-                "Could not save settings",
-                "The new theme stays until you close Todify. Choose it again to retry.".to_owned(),
-            ),
-            Warning::PreferencesLoadFailed(_) => (
-                "Could not load settings",
-                "Todify is using the default settings. The settings file is damaged or cannot be \
-                 read."
-                    .to_owned(),
-            ),
-        }
+        let warnings = &texts().warnings;
+
+        let notice = match self {
+            // The only warning with two messages, so it has no `Notice`.
+            Warning::ListsRecovered(path) => {
+                let recovered = &warnings.lists_recovered;
+                let message = match path {
+                    None => recovered.message.clone(),
+                    Some(path) => fill(
+                        &recovered.message_with_path,
+                        &[("path", &path.display().to_string())],
+                    ),
+                };
+
+                return (&recovered.title, message);
+            }
+            Warning::StartupSnapshotFailed(_) => &warnings.startup_snapshot_failed,
+            Warning::DirectorySyncFailed(_) => &warnings.directory_sync_failed,
+            Warning::ListsRefreshFailed(_) => &warnings.lists_refresh_failed,
+            Warning::AutosaveFailed(_) => &warnings.autosave_failed,
+            Warning::PreferencesSaveFailed(_) => &warnings.preferences_save_failed,
+            Warning::PreferencesLoadFailed(_) => &warnings.preferences_load_failed,
+        };
+
+        (&notice.title, notice.message.clone())
     }
 
     /// The technical detail of the warning, which the toast hides behind "More
